@@ -1,0 +1,4 @@
+6d6a9de2f04f6bd680e1ff9d33a2f3e25779a5b7382b62a5d7f470e95e78bc36  canalwatch-1.3.0-linux-amd64.tar.gz
+26a6eef330eefa2847a18235183fd8496e658f36791fef2f9605a3876e98b343  canalwatch-swag-1.3.0.zip
+e9cd3912840312729cf463ec88f98c2dbff83acc916a0abbed1dc1aba97c3544  canalwatch-backend-1.3.0-source.zip
+718f1b807c41e2f9fd1c4f9e6153e66d00ac0ad12d06acaf3257610235050910  canalwatch-upgrade-1.3.0.md

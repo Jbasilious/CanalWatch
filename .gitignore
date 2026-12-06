@@ -1,0 +1,27 @@
+# Secrets and live data
+.env
+*.env
+!.env.example
+*.sqlite3*
+*.sqlite*
+ais-archive/
+data/
+exports/
+
+# Release artifacts (keep out of git)
+*.tar.gz
+*.zip
+
+# Python / tooling
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+node_modules/
+
+# Editors
+.idea/
+.vscode/
+*.iml

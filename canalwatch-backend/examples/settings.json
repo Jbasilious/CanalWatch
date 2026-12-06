@@ -1,0 +1,31 @@
+{
+  "season_mode": "auto",
+  "fallback_start": "03-15",
+  "fallback_end": "01-15",
+  "season_intervals": [],
+  "schedule_reviewed_on": null,
+  "bridge_lat": 43.299105,
+  "bridge_lon": -79.795317,
+  "canal_bearing_deg": 58.0,
+  "lowered_clearance_m": 5.0,
+  "clearance_safety_margin_m": 0.75,
+  "horizon_minutes": 180,
+  "position_fresh_seconds": 180,
+  "track_retention_days": 7,
+  "event_retention_days": 365,
+  "commercial_lead_minutes": 8.0,
+  "commercial_duration_minutes": 40.0,
+  "recreational_duration_minutes": 10.0,
+  "hopa_enabled": true,
+  "hopa_poll_minutes": 15,
+  "bounding_box": [
+    [
+      43.13,
+      -80.02
+    ],
+    [
+      43.49,
+      -79.5
+    ]
+  ]
+}

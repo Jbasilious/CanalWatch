@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#102b3d">
+  <meta name="description" content="Burlington Canal Lift Bridge outlook, vessel positions and Hamilton Harbour arrivals and departures.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>CanalWatch · Burlington bridge outlook</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/vendor/leaflet.js"></script>
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to bridge outlook</a>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="CanalWatch home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M4 26V6h5v20M23 26V6h5v20M9 13h14M9 18h14M2 26h28M6.5 6v-3M25.5 6v-3"/></svg></span>Canal<span>Watch</span></a>
+    <span class="place-label">BURLINGTON · HAMILTON HARBOUR</span>
+    <div class="header-actions"><span id="connection-badge" class="connection" role="status">Connecting</span><button id="settings-button" class="icon-button" aria-label="Open connection settings" title="Connection settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 3 2 3-2 3 1 2-3-1-3 2-2-2-3-3-1-1-3z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+  </header>
+
+  <main id="main" class="page">
+    <div class="page-heading"><div><div class="eyebrow">THE CANAL, AT A GLANCE</div><h1>Burlington bridge outlook</h1></div><div class="local-time"><strong id="clock">—</strong><span id="calendar">America/Toronto</span></div></div>
+    <div id="notice" class="notice" hidden role="status"></div>
+
+    <div class="overview-grid">
+      <section class="outlook panel" aria-labelledby="outlook-label">
+        <div class="panel-kicker"><h2 id="outlook-label">Bridge outlook</h2><span class="tag tag-outline">ESTIMATE</span></div>
+        <div id="outlook-visual" class="outlook-visual neutral">
+          <div class="outlook-label" id="lift-label">Waiting for bridge data</div>
+          <div class="lift-time" id="lift-time">—</div>
+          <p id="lift-countdown" class="lift-countdown" aria-live="off" hidden></p>
+          <p id="lift-description">Connecting to your CanalWatch backend.</p>
+          <div class="forecast-range" id="forecast-range" hidden><span>Vessel at bridge</span><strong id="opening-range">—</strong></div><div class="forecast-range" id="reopen-row" hidden><span>Expected reopening</span><strong id="reopen-range">—</strong></div>
+        </div>
+        <div class="outlook-body">
+          <div id="next-after-current" class="next-after" hidden></div>
+          <p id="last-lift-estimate" class="secondary" hidden></p>
+          <div class="evidence-row"><span>Evidence</span><span id="confidence" class="tag">Waiting</span></div>
+          <p id="forecast-reason" class="secondary">Lift estimates will appear when a vessel is approaching.</p>
+          <button id="forecast-vessel" class="text-button" hidden>View approaching vessel <span aria-hidden="true">↗</span></button>
+          <div class="arrival-check"><div class="arrival-heading"><label for="arrival-offset">At your arrival</label><output id="offset-value" for="arrival-offset">15 min</output></div><input id="arrival-offset" type="range" min="0" max="180" step="5" value="15" aria-describedby="arrival-result"><div class="range-labels"><span>Now</span><span>3 hours</span></div><div class="arrival-options"><label for="arrival-uncertainty">Arrival uncertainty<select id="arrival-uncertainty"><option value="0">Exact arrival</option><option value="2" selected>±2 minutes</option><option value="5">±5 minutes</option><option value="10">±10 minutes</option></select></label><label for="skyway-extra">Skyway extra time<input id="skyway-extra" type="number" min="0" max="120" step="1" placeholder="Minutes (optional)"></label></div><p id="arrival-window" class="secondary"></p><p id="arrival-result" class="arrival-result">Waiting for an estimate.</p><p id="detour-result" class="secondary" hidden></p><p class="field-note">Enter the Skyway’s extra travel time from your navigation app. Includes an assumed road queue after reopening.</p></div>
+          <p class="model-note"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v5M10 6v1"/></svg>No bridge sensor. An empty forecast doesn’t mean the bridge is down.</p>
+        </div>
+      </section>
+
+      <section class="map-panel panel" aria-labelledby="map-heading">
+        <div class="map-top"><div><h2 id="map-heading">Harbour &amp; canal</h2><span id="map-summary" class="secondary">Vessel positions update automatically</span></div><button id="fit-map" class="button button-small"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>Fit vessels</button></div>
+        <div class="map-wrap"><div id="vessel-map" aria-label="Interactive map of the Burlington bridge and nearby vessels"></div><div id="map-warning" class="map-warning" hidden>Basemap unavailable. Vessel positions are still shown.</div><div class="map-label"><span class="bridge-key" aria-hidden="true"></span>Burlington Canal Lift Bridge</div><button id="map-home" class="map-home" title="Centre on the bridge" aria-label="Centre map on the bridge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button></div>
+        <div class="map-bottom"><div class="legend"><span><i class="key inbound"></i>Inbound</span><span><i class="key outbound"></i>Outbound</span><span><i class="key other"></i>Other / stale</span></div><label class="route-toggle"><input id="show-routes" type="checkbox">Forecast corridors</label><span class="secondary" id="position-age">No positions yet</span></div>
+      </section>
+    </div>
+
+    <section class="event-section panel" aria-labelledby="events-heading"><div class="section-header"><div><h2 id="events-heading">Predicted road closures</h2><p class="secondary">Related vessel passages share one forecast window. All times are estimates in Toronto time.</p></div><span id="event-count" class="count">0</span></div><div id="event-list" class="event-list"><p class="empty-cell">Waiting for live data.</p></div><div id="early-watch" class="port-note" hidden></div></section>
+
+    <section class="traffic-section panel" aria-labelledby="traffic-heading">
+      <div class="section-header"><div class="section-title"><h2 id="traffic-heading">Vessel activity</h2><span id="vessel-count" class="count">0</span></div><label class="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="vessel-search" type="search" placeholder="Find a vessel" aria-label="Find a vessel by name or MMSI"></label></div>
+      <div class="table-scroll"><table class="vessels-table"><thead><tr><th>Vessel</th><th>Movement</th><th>Speed</th><th>Bridge ETA</th><th>Lift requirement</th><th>Last position</th></tr></thead><tbody id="vessel-rows"><tr><td colspan="6" class="empty-cell">Vessel activity will appear here as positions arrive.</td></tr></tbody></table></div>
+    </section>
+
+    <section class="port-section panel" aria-labelledby="port-heading">
+      <div class="section-header port-header"><div><div class="section-title"><h2 id="port-heading">Port of Hamilton</h2><a class="source-link" href="https://www.hopaports.ca/locations/port-of-hamilton/vessel-tracking/" target="_blank" rel="noopener noreferrer">HOPA tracker <span aria-hidden="true">↗</span></a></div><p id="port-source-age" class="secondary">Port updates are separate from bridge passage estimates.</p></div><span id="port-state" class="tag">Waiting</span></div>
+      <div class="tabs" role="tablist" aria-label="Port activity"><button id="tab-expected" role="tab" aria-selected="true" aria-controls="port-content" data-tab="expected_arrival">Expected arrivals <span id="expected-count">0</span></button><button id="tab-in-port" role="tab" aria-selected="false" aria-controls="port-content" tabindex="-1" data-tab="in_port">In port <span id="in-port-count">0</span></button><button id="tab-departed" role="tab" aria-selected="false" aria-controls="port-content" tabindex="-1" data-tab="departed">Departures <span id="departed-count">0</span></button><button id="tab-crossings" role="tab" aria-selected="false" aria-controls="port-content" tabindex="-1" data-tab="crossings">Canal crossings <span id="crossing-count">0</span></button></div>
+      <div id="port-content" role="tabpanel" aria-labelledby="tab-expected" tabindex="0"><div class="table-scroll"><table><thead id="port-table-head"><tr><th>Vessel</th><th>Expected arrival</th><th>Berth</th><th>From / to</th><th>Cargo</th></tr></thead><tbody id="port-rows"><tr><td colspan="5" class="empty-cell">Waiting for port information.</td></tr></tbody></table></div></div>
+      <div class="port-note" id="port-note">Port arrival times refer to the harbour or berth, not to a confirmed bridge lift.</div>
+    </section>
+
+    <details class="learning-note"><summary>How this forecast is built</summary><p>Cargo vessels and tankers require a lift under this model, regardless of length. Other craft use vessel type and verified height where available; AIS underwater draught is never used as height. Recreational slots are predicted only when qualifying boats approach or wait near the canal.</p><p>Times use the probable approach route and slowing speeds. Seed corridors are approximate; completed AIS canal transits gradually supply learned routes and speeds. Bridge lead times, closure durations, and probabilities remain assumptions until gate observations are available.</p><p id="learning-summary">History collection starts with the updated backend.</p><p>Forecast corridors on the map are modelling aids, not navigation routes. Nominal p10–p90 ranges have not been validated against real bridge closures.</p></details>
+    <footer><span class="footer-brand">CanalWatch <span id="version">1.3.1</span></span><span id="season-summary">Season information loading</span><div><button id="refresh-button" class="text-button">Refresh now</button><button id="demo-button" class="text-button">Try demo</button></div></footer>
+  </main>
+
+  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+    <form id="connection-form"><div class="dialog-header"><h2 id="settings-title">Connection</h2><button type="button" class="close-button" data-close="settings-dialog" aria-label="Close connection settings">×</button></div><p class="secondary">This dashboard uses the backend at this address.</p><div class="server-address" id="server-address"></div><label for="read-token">Read token <span class="secondary">optional</span></label><input id="read-token" type="password" autocomplete="off" placeholder="Only if READ_TOKEN is enabled"><p class="field-note">Kept in this tab’s session only. Your AISStream key stays on the server.</p><div class="dialog-status" id="connection-status" role="status"></div><button class="button button-primary" type="submit">Connect</button><button class="button" id="forget-token" type="button">Clear saved token</button></form><div class="settings-note"><strong>No vessel data yet?</strong><p>Allow a few minutes for AIS reception. If the key is missing, add it to your container configuration. In winter, collection pauses automatically.</p></div>
+  </dialog>
+  <dialog id="vessel-dialog" class="vessel-dialog" aria-labelledby="vessel-title"><div class="dialog-header"><div><span class="eyebrow">VESSEL DETAILS</span><h2 id="vessel-title">Vessel</h2></div><button type="button" class="close-button" data-close="vessel-dialog" aria-label="Close vessel details">×</button></div><div id="vessel-details"></div><div class="dialog-actions"><button id="locate-vessel" class="button button-primary">Show on map</button><button id="track-vessel" class="button">Show recent track</button></div><p id="track-status" class="secondary" role="status"></p></dialog>
+  <noscript><div class="noscript">Enable JavaScript to view live bridge information. The backend’s <a href="/v1/status">status feed</a> is still available.</div></noscript>
+</body>
+</html>

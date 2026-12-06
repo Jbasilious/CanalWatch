@@ -1,0 +1,8 @@
+{
+  "air_draft_m": 3.2,
+  "requires_lift": null,
+  "source": "SYNTHETIC EXAMPLE: replace with your verified measurement and provenance",
+  "verified_on": "2026-09-16",
+  "valid_until": "2026-12-31",
+  "notes": "Example only. Include mast, aerials and configuration when measuring."
+}

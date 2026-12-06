@@ -1,0 +1,204 @@
+--- a/canalwatch-backend/canalwatch/__init__.py
++++ b/canalwatch-backend/canalwatch/__init__.py
+@@ -1,3 +1,3 @@
+ """CanalWatch: Burlington Canal Lift Bridge inference service."""
+ 
+-__version__ = "1.3.0"
++__version__ = "1.3.1"
+--- a/canalwatch-backend/canalwatch/config.py
++++ b/canalwatch-backend/canalwatch/config.py
+@@ -72,6 +72,10 @@
+     commercial_duration_max: float = Field(default=60, ge=5, le=240)
+     recreational_duration_min: float = Field(default=5, ge=2, le=30)
+     recreational_duration_max: float = Field(default=10, ge=2, le=60)
++    # Post-passage engineering allowances, separate from total closure duration.
++    bridge_release_min: float = Field(default=2, ge=0.5, le=15)
++    bridge_release_max: float = Field(default=5, ge=0.5, le=30)
++    vessel_clearance_margin_m: float = Field(default=50, ge=0, le=300)
+     event_merge_gap_minutes: float = Field(default=3, ge=0, le=15)
+     queue_delay_max_minutes: float = Field(default=15, ge=0, le=60)
+     route_segment_m: int = Field(default=200, ge=100, le=250)
+@@ -130,6 +134,7 @@
+         if not thresholds or thresholds[0] != 0 or thresholds != sorted(set(thresholds)):
+             raise ValueError("Speed profile must start at zero and have increasing distance bands")
+         for prefix in (
++            "bridge_release",
+             "commercial_closure_lead",
+             "recreational_closure_lead",
+             "commercial_duration",
+--- a/canalwatch-backend/canalwatch/events.py
++++ b/canalwatch-backend/canalwatch/events.py
+@@ -21,6 +21,50 @@
+     if u < 0.5:
+         return mid + (u - 0.5) / 0.4 * (mid - lo)
+     return mid + (u - 0.5) / 0.4 * (hi - mid)
++
++
++def release_seconds(v, s, u):
++    """Full hull + margin beyond AIS antenna, then lowering and gate release.
++
++    Forecast transit speed uses the near-bridge profile, not offshore SOG.
++    These are explicit engineering assumptions, not measured gate timings.
++    """
++    large = (v.get("length_m") or 0) >= 80 or 70 <= (v.get("ship_type") or 0) <= 89
++    band = s.speed_profile[0]
++    speed_kn = band.large_kn if large else band.other_kn
++    length = v.get("length_m") or (225 if large else 50)
++    clearance = (length + s.vessel_clearance_margin_m) / (max(0.5, speed_kn) * 0.514444)
++    return clearance + 60 * (s.bridge_release_min * (1 - u) + s.bridge_release_max * u)
++
++
++def observe_passage(p, crossing, now):
++    """Anchor once to the recorded passage; repeated AIS must not slide the end."""
++    if p.get("passage_observed_at") == crossing["at"]:
++        return
++    observed = datetime.fromisoformat(crossing["at"]).timestamp()
++    # Preserve bracketing uncertainty when the AIS crossing has it.
++    lo = datetime.fromisoformat(crossing.get("earliest_at") or crossing["at"]).timestamp()
++    hi = datetime.fromisoformat(crossing.get("latest_at") or crossing["at"]).timestamp()
++    for i, row in enumerate(p["scenarios"]):
++        u = (i + 0.5) / len(p["scenarios"])
++        at = lo + (observed - lo) * u * 2 if u < 0.5 else observed + (hi - observed) * (u - 0.5) * 2
++        lead, tail = row[1] - row[0], row[2] - row[1]
++        row[:] = [round(at - lead), round(at), round(at + tail)]
++    for name, col in [("closure_start", 0), ("crossing", 1), ("reopen", 2)]:
++        for q in (10, 50, 90):
++            p[f"{name}_p{q}"] = iso(
++                datetime.fromtimestamp(quantile([x[col] for x in p["scenarios"]], q / 100), now.tzinfo)
++            )
++    for alias, field in {
++        "opening_estimate": "closure_start_p50",
++        "opening_earliest": "closure_start_p10",
++        "opening_latest": "closure_start_p90",
++        "bridge_eta": "crossing_p50",
++        "road_reopens_estimate": "reopen_p50",
++        "road_reopens_latest": "reopen_p90",
++    }.items():
++        p[alias] = p[field]
++    p["passage_observed_at"] = crossing["at"]
+ 
+ 
+ def candidate(v, s, now):
+@@ -62,7 +106,7 @@
+             crossing = arrival
+             lead = 60 * (s.commercial_closure_lead_max * (1 - u) + s.commercial_closure_lead_min * u)
+             start = crossing - lead
+-            duration = 60 * (s.commercial_duration_min * (1 - u) + s.commercial_duration_max * u)
++            duration = lead + release_seconds(v, s, u)
+         reopen = max(start + duration, crossing + 120)
+         scenarios.append([round(start), round(crossing), round(reopen)])
+     times = {}
+@@ -104,7 +148,7 @@
+         "conditional": True,
+         "basis": "Demand-dependent hour/half-hour pleasure-craft slot"
+         if recreational
+-        else "On-demand passage with configurable road-closure lead and duration ranges",
++        else "Passage plus hull clearance and configurable lowering/gate-release allowance",
+         "evidence_at": v["position"]["at"],
+         "port_context": v.get("port_context"),
+         "route_id": ap.get("route_id"),
+@@ -112,6 +156,7 @@
+         "scenarios": scenarios,
+         "pleasure_slots": sorted(slots),
+         "model_version": "1.3.0",
++        "timing_revision": 2,
+         "reasons": el["reasons"]
+         + [ap["reason"]]
+         + (["Vessel ahead may cause queuing or following delay"] if queue_delay else []),
+@@ -128,9 +173,17 @@
+             "season_paused",
+         ):
+             continue
++        if datetime.fromisoformat(p["reopen_p90"]) < now:
++            continue
+         start = datetime.fromisoformat(p["closure_start_p50"]).timestamp()
+         if (
+             groups
++            # A long closure prior must not chain separate passages together.
++            and abs(
++                datetime.fromisoformat(p["crossing_p50"]).timestamp()
++                - datetime.fromisoformat(groups[-1][0]["crossing_p50"]).timestamp()
++            )
++            <= settings.event_merge_gap_minutes * 60
+             and start
+             <= max(datetime.fromisoformat(x["reopen_p50"]).timestamp() for x in groups[-1])
+             + settings.event_merge_gap_minutes * 60
+--- a/canalwatch-backend/canalwatch/predictor.py
++++ b/canalwatch-backend/canalwatch/predictor.py
+@@ -4,7 +4,7 @@
+ 
+ from .config import Profile, Settings, TORONTO, iso
+ from .routes import RouteModel, route_approach
+-from .events import candidate, pleasure_slot as pleasure_slot, aggregate, arrival_risk
++from .events import candidate, pleasure_slot as pleasure_slot, aggregate, arrival_risk, observe_passage
+ 
+ 
+ def age_seconds(at: str, now: datetime) -> float:
+@@ -142,6 +142,7 @@
+             p["id"]: p
+             for p in restored or []
+             if p.get("model_version") == "1.3.0"
++            and p.get("timing_revision") == 2
+             and p.get("status") in ("forecast", "possible_in_progress", "uncertain")
+         }
+         self.route_model = route_model or RouteModel()
+@@ -205,6 +206,14 @@
+             if ident in touched or p["status"] in ("expired", "cancelled", "season_paused"):
+                 continue
+             v = by_id.get(p["mmsi"])
++            if (
++                v
++                and v.get("latest_ais_crossing")
++                and v["latest_ais_crossing"]["at"] >= p["created_at"]
++                and v["latest_ais_crossing"]["kind"]
++                == ("arrival" if p["direction"] == "inbound" else "departure")
++            ):
++                observe_passage(p, v["latest_ais_crossing"], now)
+             if not active:
+                 p["status"] = "season_paused"
+             elif now > datetime.fromisoformat(p["reopen_p90"]):
+@@ -241,7 +250,11 @@
+             if p["status"] in ("forecast", "possible_in_progress", "uncertain")
+         ]
+         events = aggregate(live, s, now)
+-        current = [e for e in events if e["state"] == "EXPECTED_ACTIVE"]
++        current = sorted(
++            [e for e in events if e["state"] == "EXPECTED_ACTIVE"],
++            key=lambda e: e["crossing_p50"],
++            reverse=True,
++        )
+         upcoming = [e for e in events if e["state"] != "EXPECTED_ACTIVE"]
+         # Legacy per-vessel fields remain available; the dashboard uses merged bridge_events.
+         likely = sorted(
+--- a/canalwatch-backend/canalwatch/static/index.html
++++ b/canalwatch-backend/canalwatch/static/index.html
+@@ -68,7 +68,7 @@
+     </section>
+ 
+     <details class="learning-note"><summary>How this forecast is built</summary><p>Cargo vessels and tankers require a lift under this model, regardless of length. Other craft use vessel type and verified height where available; AIS underwater draught is never used as height. Recreational slots are predicted only when qualifying boats approach or wait near the canal.</p><p>Times use the probable approach route and slowing speeds. Seed corridors are approximate; completed AIS canal transits gradually supply learned routes and speeds. Bridge lead times, closure durations, and probabilities remain assumptions until gate observations are available.</p><p id="learning-summary">History collection starts with the updated backend.</p><p>Forecast corridors on the map are modelling aids, not navigation routes. Nominal p10–p90 ranges have not been validated against real bridge closures.</p></details>
+-    <footer><span class="footer-brand">CanalWatch <span id="version">1.3.0</span></span><span id="season-summary">Season information loading</span><div><button id="refresh-button" class="text-button">Refresh now</button><button id="demo-button" class="text-button">Try demo</button></div></footer>
++    <footer><span class="footer-brand">CanalWatch <span id="version">1.3.1</span></span><span id="season-summary">Season information loading</span><div><button id="refresh-button" class="text-button">Refresh now</button><button id="demo-button" class="text-button">Try demo</button></div></footer>
+   </main>
+ 
+   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+--- a/canalwatch-backend/canalwatch/static/model.mjs
++++ b/canalwatch-backend/canalwatch/static/model.mjs
+@@ -83,7 +83,8 @@
+     const lastEstimate = ['disconnected', 'stale'].includes(quality) ? status?.bridge?.current_lift || status?.bridge?.next_lift || status?.bridge?.last_lift_estimate : null;
+     return { quality, label: copy[0], title: copy[1], description: copy[2], forecast: null, lastEstimate, alert: false };
+   }
+-  const event = status.bridge?.current_event || status.bridge?.next_event;
++  const usableEvent = e => e && Date.parse(e.reopen_p90) >= now && ageSeconds(e.evidence_at, now) <= freshnessLimit(status);
++  const event = [status.bridge?.current_event, status.bridge?.next_event].find(usableEvent);
+   if (event && ageSeconds(event.evidence_at, now) <= freshnessLimit(status)) {
+     const current = event.state === 'EXPECTED_ACTIVE';
+     return { quality, label: current ? 'Predicted road closure' : `${event.kind === 'commercial' ? 'Commercial' : 'Recreational'} lift ${event.event_probability >= .65 ? 'likely' : 'possible'}`,
+@@ -92,7 +93,7 @@
+       forecast: event, current, alert: true, merged: true };
+   }
+   const current = status.bridge?.current_lift;
+-  if (current && ageSeconds(current.evidence_at, now) <= freshnessLimit(status)) {
++  if (current && Date.parse(current.road_reopens_latest) >= now && ageSeconds(current.evidence_at, now) <= freshnessLimit(status)) {
+     return { quality, label: 'A lift may be in progress', title: 'Possible lift now', description: 'Approaching vessel evidence suggests the bridge may already be lifting.', forecast: current, alert: true, current: true };
+   }
+   const waiting = status.bridge?.waiting_lift;

@@ -1,0 +1,1085 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CanalWatch",
+    "description": "Burlington Canal Lift Bridge estimates, AIS vessel map data, and Hamilton port events. Times are UTC unless labelled otherwise. No actual bridge-state sensor is connected.",
+    "version": "1.3.0"
+  },
+  "paths": {
+    "/health/live": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Live",
+        "operationId": "live_health_live_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Ready",
+        "operationId": "ready_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "tags": [
+          "Bridge"
+        ],
+        "summary": "Status",
+        "operationId": "status_v1_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bridge": {
+      "get": {
+        "tags": [
+          "Bridge"
+        ],
+        "summary": "Bridge",
+        "operationId": "bridge_v1_bridge_get",
+        "parameters": [
+          {
+            "name": "arrival_offset_minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": 0,
+              "default": 0,
+              "title": "Arrival Offset Minutes"
+            }
+          },
+          {
+            "name": "arrival_uncertainty_minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 30,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Arrival Uncertainty Minutes"
+            }
+          },
+          {
+            "name": "crossing_minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 10,
+                  "minimum": 0.1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crossing Minutes"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/vessels": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Vessels",
+        "operationId": "vessels_v1_vessels_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/vessels/{mmsi}/track": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Track",
+        "operationId": "track_v1_vessels__mmsi__track_get",
+        "parameters": [
+          {
+            "name": "mmsi",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mmsi"
+            }
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 168,
+              "exclusiveMinimum": 0,
+              "default": 6,
+              "title": "Hours"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 2,
+              "default": 2000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/map": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Map Data",
+        "operationId": "map_data_v1_map_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ports": {
+      "get": {
+        "tags": [
+          "Port"
+        ],
+        "summary": "Ports",
+        "operationId": "ports_v1_ports_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ports/events": {
+      "get": {
+        "tags": [
+          "Port"
+        ],
+        "summary": "Port Events",
+        "operationId": "port_events_v1_ports_events_get",
+        "parameters": [
+          {
+            "name": "mmsi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mmsi"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ports/history": {
+      "get": {
+        "tags": [
+          "Port"
+        ],
+        "summary": "Port History",
+        "operationId": "port_history_v1_ports_history_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/predictions/history": {
+      "get": {
+        "tags": [
+          "Bridge"
+        ],
+        "summary": "Prediction History",
+        "operationId": "prediction_history_v1_predictions_history_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "tags": [
+          "Live updates"
+        ],
+        "summary": "Events",
+        "operationId": "events_v1_events_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/settings": {
+      "get": {
+        "tags": [
+          "Configuration"
+        ],
+        "summary": "Settings",
+        "operationId": "settings_v1_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Configuration"
+        ],
+        "summary": "Update Settings",
+        "operationId": "update_settings_v1_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/profiles": {
+      "get": {
+        "tags": [
+          "Configuration"
+        ],
+        "summary": "Profiles",
+        "operationId": "profiles_v1_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/profiles/{mmsi}": {
+      "put": {
+        "tags": [
+          "Configuration"
+        ],
+        "summary": "Set Profile",
+        "operationId": "set_profile_v1_profiles__mmsi__put",
+        "parameters": [
+          {
+            "name": "mmsi",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mmsi"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Configuration"
+        ],
+        "summary": "Delete Profile",
+        "operationId": "delete_profile_v1_profiles__mmsi__delete",
+        "parameters": [
+          {
+            "name": "mmsi",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mmsi"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Profile": {
+        "properties": {
+          "air_draft_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Air Draft M"
+          },
+          "requires_lift": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires Lift"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Source"
+          },
+          "verified_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Verified On"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date",
+            "title": "Valid Until"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Notes",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "verified_on",
+          "valid_until"
+        ],
+        "title": "Profile"
+      },
+      "SeasonInterval": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "source"
+        ],
+        "title": "SeasonInterval"
+      },
+      "Settings": {
+        "properties": {
+          "season_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "active",
+              "inactive"
+            ],
+            "title": "Season Mode",
+            "default": "auto"
+          },
+          "fallback_start": {
+            "type": "string",
+            "title": "Fallback Start",
+            "default": "03-15"
+          },
+          "fallback_end": {
+            "type": "string",
+            "title": "Fallback End",
+            "default": "01-15"
+          },
+          "season_intervals": {
+            "items": {
+              "$ref": "#/components/schemas/SeasonInterval"
+            },
+            "type": "array",
+            "title": "Season Intervals"
+          },
+          "schedule_reviewed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Reviewed On"
+          },
+          "bridge_lat": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Bridge Lat",
+            "default": 43.299105
+          },
+          "bridge_lon": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Bridge Lon",
+            "default": -79.795317
+          },
+          "canal_bearing_deg": {
+            "type": "number",
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Canal Bearing Deg",
+            "default": 58
+          },
+          "lowered_clearance_m": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Lowered Clearance M",
+            "default": 5
+          },
+          "clearance_safety_margin_m": {
+            "type": "number",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Clearance Safety Margin M",
+            "default": 0.75
+          },
+          "conservative_clearance_m": {
+            "type": "number",
+            "maximum": 10.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Conservative Clearance M",
+            "default": 3
+          },
+          "horizon_minutes": {
+            "type": "integer",
+            "maximum": 180.0,
+            "minimum": 5.0,
+            "title": "Horizon Minutes",
+            "default": 180
+          },
+          "position_fresh_seconds": {
+            "type": "integer",
+            "maximum": 600.0,
+            "minimum": 30.0,
+            "title": "Position Fresh Seconds",
+            "default": 180
+          },
+          "track_retention_days": {
+            "type": "integer",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Track Retention Days",
+            "default": 7
+          },
+          "event_retention_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 7.0,
+            "title": "Event Retention Days",
+            "default": 365
+          },
+          "commercial_lead_minutes": {
+            "type": "number",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Commercial Lead Minutes",
+            "default": 8
+          },
+          "commercial_duration_minutes": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": 15.0,
+            "title": "Commercial Duration Minutes",
+            "default": 40
+          },
+          "recreational_duration_minutes": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": 5.0,
+            "title": "Recreational Duration Minutes",
+            "default": 10
+          },
+          "commercial_closure_lead_min": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Commercial Closure Lead Min",
+            "default": 4
+          },
+          "commercial_closure_lead_max": {
+            "type": "number",
+            "maximum": 45.0,
+            "minimum": 0.0,
+            "title": "Commercial Closure Lead Max",
+            "default": 12
+          },
+          "recreational_closure_lead_min": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Recreational Closure Lead Min",
+            "default": 0
+          },
+          "recreational_closure_lead_max": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Recreational Closure Lead Max",
+            "default": 2
+          },
+          "commercial_duration_min": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": 5.0,
+            "title": "Commercial Duration Min",
+            "default": 30
+          },
+          "commercial_duration_max": {
+            "type": "number",
+            "maximum": 240.0,
+            "minimum": 5.0,
+            "title": "Commercial Duration Max",
+            "default": 60
+          },
+          "recreational_duration_min": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": 2.0,
+            "title": "Recreational Duration Min",
+            "default": 5
+          },
+          "recreational_duration_max": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Recreational Duration Max",
+            "default": 10
+          },
+          "event_merge_gap_minutes": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Event Merge Gap Minutes",
+            "default": 3
+          },
+          "queue_delay_max_minutes": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Queue Delay Max Minutes",
+            "default": 15
+          },
+          "route_segment_m": {
+            "type": "integer",
+            "maximum": 250.0,
+            "minimum": 100.0,
+            "title": "Route Segment M",
+            "default": 200
+          },
+          "speed_profile": {
+            "items": {
+              "$ref": "#/components/schemas/SpeedBand"
+            },
+            "type": "array",
+            "title": "Speed Profile"
+          },
+          "route_min_passages": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 3.0,
+            "title": "Route Min Passages",
+            "default": 5
+          },
+          "speed_min_samples": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 3.0,
+            "title": "Speed Min Samples",
+            "default": 8
+          },
+          "history_retention_days": {
+            "type": "integer",
+            "maximum": 1825.0,
+            "minimum": 7.0,
+            "title": "History Retention Days",
+            "default": 180
+          },
+          "archive_enabled": {
+            "type": "boolean",
+            "title": "Archive Enabled",
+            "default": true
+          },
+          "archive_retention_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 0.0,
+            "title": "Archive Retention Days",
+            "default": 0
+          },
+          "prediction_revision_seconds": {
+            "type": "integer",
+            "maximum": 600.0,
+            "minimum": 10.0,
+            "title": "Prediction Revision Seconds",
+            "default": 60
+          },
+          "hopa_intent_horizon_hours": {
+            "type": "integer",
+            "maximum": 168.0,
+            "minimum": 3.0,
+            "title": "Hopa Intent Horizon Hours",
+            "default": 48
+          },
+          "arrival_uncertainty_minutes": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Arrival Uncertainty Minutes",
+            "default": 2
+          },
+          "road_crossing_minutes": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.1,
+            "title": "Road Crossing Minutes",
+            "default": 1
+          },
+          "road_queue_clearance_minutes": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Road Queue Clearance Minutes",
+            "default": 4
+          },
+          "no_candidate_reliable_horizon_minutes": {
+            "type": "integer",
+            "maximum": 180.0,
+            "minimum": 5.0,
+            "title": "No Candidate Reliable Horizon Minutes",
+            "default": 45
+          },
+          "hopa_enabled": {
+            "type": "boolean",
+            "title": "Hopa Enabled",
+            "default": true
+          },
+          "hopa_poll_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 10.0,
+            "title": "Hopa Poll Minutes",
+            "default": 15
+          },
+          "bounding_box": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Bounding Box"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Settings"
+      },
+      "SpeedBand": {
+        "properties": {
+          "remaining_m": {
+            "type": "number",
+            "maximum": 50000.0,
+            "minimum": 0.0,
+            "title": "Remaining M"
+          },
+          "large_kn": {
+            "type": "number",
+            "maximum": 25.0,
+            "minimum": 0.8,
+            "title": "Large Kn"
+          },
+          "other_kn": {
+            "type": "number",
+            "maximum": 25.0,
+            "minimum": 0.8,
+            "title": "Other Kn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "remaining_m",
+          "large_kn",
+          "other_kn"
+        ],
+        "title": "SpeedBand"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+# CanalWatch frontend hosted by SWAG; API served by the existing backend.
+# Copy to /config/nginx/proxy-confs/canalwatch.subdomain.conf after editing
+# server_name and $canalwatch_backend below. See the included README.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+
+    # EDIT: a hostname covered by your SWAG certificate and DNS configuration.
+    server_name bridge.example.com;
+
+    include /config/nginx/ssl.conf;
+    include /config/nginx/resolver.conf;
+
+    root /config/www/canalwatch;
+    index index.html;
+
+    # EDIT: the backend address reachable FROM SWAG, with no trailing slash.
+    # Unraid LAN address + published host port (normally 8088):
+    set $canalwatch_backend http://192.168.1.10:8088;
+    # On the SAME user-defined Docker network, use http://canalwatch:8080
+    # instead. 8080 is the backend's internal port. Do not use localhost.
+
+    # Only the read endpoints used by this dashboard are forwarded.
+    # Regex locations match the path; $request_uri retains track query args.
+    location ~ "^/v1/(?:status|map|ports|events|vessels/[0-9]{9}/track)$" {
+        if ($request_method != GET) { return 405; }
+
+        # A variable upstream is resolved at request time so a stopped backend
+        # does not prevent SWAG from loading this site or other sites.
+        proxy_pass $canalwatch_backend$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
+
+        # /v1/events is server-sent events, not a WebSocket. Deliver each
+        # snapshot/heartbeat immediately and allow idle intervals between them.
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 75s;
+        proxy_send_timeout 75s;
+        proxy_redirect off;
+        gzip off;
+        expires -1;
+    }
+
+    # Some existing SWAG mime.types files omit .mjs. Browsers require a
+    # JavaScript MIME type for both model.mjs and demo.mjs.
+    location ~ ^/static/.*\.(?:js|mjs)$ {
+        types { application/javascript js mjs; }
+        default_type application/javascript;
+        try_files $uri =404;
+        expires -1;
+    }
+
+    location /static/ {
+        try_files $uri =404;
+        expires -1;
+    }
+
+    location = / {
+        try_files /index.html =404;
+        expires -1;
+    }
+
+    location = /index.html {
+        try_files $uri =404;
+        expires -1;
+    }
+
+    # Do not route missing assets to HTML or expose backend configuration APIs.
+    location / { return 404; }
+}
