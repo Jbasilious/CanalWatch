@@ -40,3 +40,10 @@ def test_dashboard_references_existing_unique_ids():
         assert name in ids, name
     for label in soup.select("label[for]"):
         assert label["for"] in ids
+
+
+def test_icon_svg_size_does_not_shrink_leaflet_overlay():
+    # A global 20px svg rule once squeezed every route, channel and track line into a dot.
+    css = (Path(__file__).parents[1] / "canalwatch" / "static" / "style.css").read_text()
+    assert "svg{width:20px;height:20px" in css
+    assert ".leaflet-container .leaflet-pane>svg{width:auto;height:auto}" in css

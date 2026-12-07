@@ -14,6 +14,16 @@ server {
     root /config/www/canalwatch;
     index index.html;
 
+    # Compress the dashboard, its JSON and the live event stream. Snapshots are
+    # repetitive JSON and shrink about 7x. nginx flushes the compressor at each
+    # event because proxy buffering is off below, so live updates stay immediate.
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_vary on;
+    gzip_types application/json text/event-stream application/javascript text/javascript text/css image/svg+xml;
+
     # EDIT: the backend address reachable FROM SWAG, with no trailing slash.
     # Unraid LAN address + published host port (normally 8088):
     set $canalwatch_backend http://192.168.1.10:8088;
@@ -35,6 +45,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Authorization $http_authorization;
         proxy_set_header Connection "";
+        # The backend sends plain responses; nginx compresses them (see gzip above).
         proxy_set_header Accept-Encoding "";
 
         # /v1/events is server-sent events, not a WebSocket. Deliver each
@@ -45,7 +56,6 @@ server {
         proxy_read_timeout 75s;
         proxy_send_timeout 75s;
         proxy_redirect off;
-        gzip off;
         expires -1;
     }
 
