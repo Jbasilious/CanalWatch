@@ -22,9 +22,12 @@ verified against the release checksums on 2026-12-06).
 ```bash
 cd canalwatch-backend
 python -m venv .venv
-.venv/bin/pip install -r requirements-dev.in   # on Windows also: pip install tzdata
+.venv/bin/pip install -r requirements-dev.in
 .venv/bin/pytest -q
 node --test tests/frontend.test.mjs
 ```
+
+To measure a model change against recorded history, see *Replay and back-testing* in
+`canalwatch-backend/README.md` (`python -m canalwatch.replay`).
 
 Never commit `.env`, live `settings.json`, appdata databases, archives or Docker image tarballs.

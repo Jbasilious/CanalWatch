@@ -153,6 +153,26 @@ Runtime dependencies are pinned and SHA-256 locked in `requirements.txt`. The pr
 
 See `VALIDATION.md` for checks actually performed. No Docker daemon or Unraid host was available, and no user AISStream key or MariaDB credentials were provided. The live website was not accessed. The public HOPA HTML adapter remains best-effort and can fail if the source changes or rejects requests.
 
+## Replay and back-testing
+
+`python -m canalwatch.replay` re-runs recorded AIS history through the production prediction code and scores the forecasts, so a model or setting change can be measured before it is deployed. Work on a **copy** of the appdata database (stop the container or copy `canalwatch.sqlite3` together with its `-wal` file, then check `PRAGMA quick_check`); the source is opened read-only and each run writes a new output directory.
+
+```bash
+# What the live system actually forecast, scored against observed passages
+python -m canalwatch.replay score --source copy/canalwatch.sqlite3 --predictions copy/canalwatch.sqlite3 --report runs/live.json
+# Replay with defaults, then with a candidate change, and compare
+python -m canalwatch.replay run --source copy/canalwatch.sqlite3 --output runs/baseline
+python -m canalwatch.replay run --source copy/canalwatch.sqlite3 --output runs/fresh420 --set position_fresh_seconds=420
+python -m canalwatch.replay compare runs/baseline/report.json runs/fresh420/report.json
+```
+
+- `run` drives `Service.refresh` on a simulated clock (`--tick`, default 30 s) while observations are fed in arrival order. Static vessel data is restored from each observation's vessel snapshot, HOPA boards from `port_snapshots` at their original fetch times, and verified profiles from the source. `--settings` starts from a settings file (for example the live one), `--set key=value` overrides fields, `--start/--end` limit the period (UTC), and `--archive-dir` reads the daily `ais-archive` files instead of SQLite.
+- `--routes learn` (default) starts with no learned routes and learns as passages occur, like a fresh install. `frozen` uses the source's current learned routes (trained partly on the replayed period, so optimistic). `seed` disables learning.
+- Scoring uses a fixed **reference crossing detector**, independent of the live gate logic: a side change across the bridge line using accepted fixes within 6 km along and 1.5 km across the canal axis, at most 30 minutes apart. It reports forecast accuracy and p10–p90 coverage by lead time, warning lead, headline continuity (how often a shown forecast disappears before the passage), forecasts per passage, shown forecasts with no nearby passage, and recall/precision of the stored gate crossings.
+- These are AIS bridge-line passages, not observed lifts or road closures. Closure lead, reopening and lift requirement still cannot be scored without independent bridge observations. Replays record observations exactly as live does (route learning reads berth context from them) but never write archives; the first `--warmup` minutes (default 120) are not scored.
+
+On Windows, tests and replays also need `tzdata` (included in `requirements-dev.in` for that platform).
+
 ## Sources and operating references
 
 - [PSPC bridge operations and clearance](https://www.canada.ca/en/public-services-procurement/services/infrastructure-buildings/bridges-docks-dams/burlington-bridge.html)
