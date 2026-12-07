@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import shutil
 import tarfile
@@ -24,6 +25,7 @@ def digest(path):
 
 def pack(previous: Path, output: Path, work: Path):
     project = Path(__file__).resolve().parents[1]
+    version = re.search(r'__version__ = "([^"]+)"', (project / "canalwatch/__init__.py").read_text())[1]
     manifest = json.loads((previous / "manifest.json").read_text())[0]
     old_config = json.loads((previous / manifest["Config"]).read_text())
     assert digest(previous / manifest["Config"]) == manifest["Config"].removesuffix(".json")
@@ -35,6 +37,9 @@ def pack(previous: Path, output: Path, work: Path):
         raise RuntimeError("Use an empty build workspace")
     application.mkdir()
     with tarfile.open(previous / manifest["Layers"][-1]) as archive:
+        # Keep the prior permissions (executable vendor libraries and scripts): an extract
+        # on Windows loses them.
+        prior_modes = {m.name.removeprefix("./"): m.mode for m in archive.getmembers()}
         archive.extractall(application, filter="data")
     assert digest(project / "requirements.txt") == digest(application / "app/requirements.txt"), (
         "Dependencies changed; use a fresh Docker build"
@@ -53,6 +58,7 @@ def pack(previous: Path, output: Path, work: Path):
     def attributes(info):
         info.uid, info.gid = (99, 100) if info.name == "data" else (0, 0)
         info.uname = info.gname = ""
+        info.mode = prior_modes.get(info.name, 0o755 if info.isdir() else 0o644)
         info.mtime = int(timestamp.timestamp())
         return info
 
@@ -62,11 +68,11 @@ def pack(previous: Path, output: Path, work: Path):
     layer_id = digest(layer_file)
     config = copy.deepcopy(old_config)
     config["created"] = timestamp.isoformat().replace("+00:00", "Z")
-    config["config"]["Labels"]["org.opencontainers.image.version"] = "1.3.1"
+    config["config"]["Labels"]["org.opencontainers.image.version"] = version
     config["rootfs"]["diff_ids"][-1] = "sha256:" + layer_id
     config["history"][-1] = {
         "created": config["created"],
-        "created_by": "CanalWatch 1.3.1 source + unchanged locked vendor dependencies",
+        "created_by": f"CanalWatch {version} source + unchanged locked vendor dependencies",
         "comment": "Application layer assembled without a Docker daemon",
     }
     blob = json.dumps(config, separators=(",", ":"), sort_keys=True).encode()
@@ -74,7 +80,7 @@ def pack(previous: Path, output: Path, work: Path):
     new_manifest = [
         {
             "Config": image_id + ".json",
-            "RepoTags": ["canalwatch:1.3.1"],
+            "RepoTags": [f"canalwatch:{version}"],
             "Layers": manifest["Layers"][:-1] + [layer_id + "/layer.tar"],
         }
     ]
@@ -97,8 +103,8 @@ def pack(previous: Path, output: Path, work: Path):
             archive.add(previous / layer, arcname=layer, recursive=False)
         archive.add(layer_file, arcname=layer_id + "/layer.tar", recursive=False)
     info = {
-        "version": "1.3.1",
-        "image_tag": "canalwatch:1.3.1",
+        "version": version,
+        "image_tag": f"canalwatch:{version}",
         "image_id": "sha256:" + image_id,
         "architecture": "linux/amd64",
         "base_image": "python:3.12-slim-bookworm@"

@@ -25,6 +25,23 @@ def validate_mmsi(value: str) -> str:
     return value
 
 
+def snapshot_frame(svc: Service, sent_ports: str | None) -> tuple[str, str]:
+    """One SSE snapshot event for a connection that last sent the port board `sent_ports`.
+
+    The port board is close to half of a snapshot but changes only when HOPA is fetched
+    or a vessel match changes, so it is sent on connect and on change; clients keep their
+    last copy. age_seconds is left out of the comparison because it changes every second
+    and clients derive the age from fetched_at.
+    """
+    ports = svc.ports()
+    key = json.dumps({k: v for k, v in ports.items() if k != "age_seconds"}, separators=(",", ":"))
+    payload = {"status": svc.snapshot, "map": svc.geojson()}
+    if key != sent_ports:
+        payload["ports"] = ports
+    data = json.dumps(payload, separators=(",", ":"))
+    return f"id: {svc.revision}\nevent: snapshot\ndata: {data}\n\n", key
+
+
 def create_app(data_dir: Path | None = None, background=True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -201,9 +218,10 @@ def create_app(data_dir: Path | None = None, background=True) -> FastAPI:
     async def events(request: Request, svc: Service = Depends(service)):
         async def generate():
             # Always send a full snapshot on (re)connect; event IDs aren't a durable replay cursor.
+            sent_ports = None
             while not await request.is_disconnected():
-                payload = {"status": svc.snapshot, "map": svc.geojson(), "ports": svc.ports()}
-                yield f"id: {svc.revision}\nevent: snapshot\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
+                frame, sent_ports = snapshot_frame(svc, sent_ports)
+                yield frame
                 try:
                     async with svc.changed:
                         await asyncio.wait_for(svc.changed.wait(), timeout=20)

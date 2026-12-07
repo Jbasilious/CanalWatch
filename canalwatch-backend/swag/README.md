@@ -63,7 +63,8 @@ The supplied configuration:
 
 - Serves the dashboard and all local assets from SWAG, including the JavaScript MIME type required for `.mjs` modules.
 - Forwards `GET /v1/status`, `/v1/map`, `/v1/ports`, `/v1/events` and vessel tracks. Track query strings and the browser's bearer header are preserved.
-- Disables proxy buffering, proxy caching and compression for the API so the live stream arrives promptly. The [NGINX proxy buffering documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering) explains this behavior.
+- Disables proxy buffering and proxy caching for the API so the live stream arrives promptly. The [NGINX proxy buffering documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering) explains this behavior.
+- Compresses the dashboard, API JSON and live stream with gzip. With buffering off, nginx flushes the compressor at each event, so updates are not delayed; snapshots shrink about 7x.
 - Returns 404 for backend admin/configuration routes and missing assets. Configuration changes remain available directly on your backend.
 
 If your backend requires `READ_TOKEN`, open **Connection** in the dashboard and enter that read token. It stays in that browser tab's session. AISStream and admin credentials stay on the backend. If you want to make read access private, configure a read token there; an unset read token permits anyone who can reach this hostname to read the dashboard data. HTTP Basic authentication also uses the Authorization header, so use the dashboard's read-token method for this configuration rather than layering Basic auth over it.
@@ -84,7 +85,7 @@ docker exec swag nginx -s reload
 
 Open **`https://bridge.your-domain.com/`**. The dashboard displays the next predicted lift window, arrival-offset assessment, vessel map and port tabs. During the off-season the page remains available and shows the backend's paused state and wake information.
 
-The basemap uses OpenStreetMap tiles requested by the browser. No Google Maps API key is needed. Tile failures do not stop the vessel and port tables. The dashboard reconnects to the live stream and also polls every 30 seconds; stale or unavailable data is labelled, never presented as confirmation that the bridge is down.
+The basemap uses OpenStreetMap tiles requested by the browser. No Google Maps API key is needed. Tile failures do not stop the vessel and port tables. The dashboard reconnects to the live stream and polls every 30 seconds only while the stream is not delivering; stale or unavailable data is labelled, never presented as confirmation that the bridge is down.
 
 ## Troubleshooting
 

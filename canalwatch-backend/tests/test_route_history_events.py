@@ -297,3 +297,27 @@ def test_history_revisions_capture_changes_without_repeating_final_state(tmp_pat
 def test_invalid_explicit_identity_cannot_fall_back_to_same_name():
     assert match_port_rows(board(mmsi="invalid"), [vessel()])[0]["matched_mmsi"] is None
     assert match_port_rows(board(imo="123"), [vessel()])[0]["matched_mmsi"] is None
+
+
+def test_pleasure_forecast_keeps_identity_while_its_slot_range_changes(settings):
+    engine = Predictor()
+    first = engine.update([vessel(along=3000, kind=36, length=9)], settings, NOW)["candidates"][0]
+    assert first["kind"] == "recreational" and first["pleasure_slots"]
+    later = NOW + timedelta(seconds=30)
+    # The stored range was wider; the new one is a subset. Still the same opening.
+    engine.episodes[first["id"]]["pleasure_slots"] = first["pleasure_slots"] + ["2026-09-16T23:30:00.000000Z"]
+    second = engine.update([vessel(now=later, along=2880, kind=36, length=9)], settings, later)
+    assert [p["id"] for p in second["candidates"]] == [first["id"]]
+    # A completely different set of slots is a different opening.
+    engine.episodes[first["id"]]["pleasure_slots"] = ["2026-09-16T23:30:00.000000Z"]
+    third = engine.update([vessel(now=later, along=2880, kind=36, length=9)], settings, later)
+    assert len({p["id"] for p in third["candidates"]}) == 2
+
+
+@pytest.mark.parametrize("kind", [51, 55])
+def test_rescue_and_police_harbour_motion_does_not_create_a_commuter_alert(settings, kind):
+    boat = vessel(kind=kind, length=20, along=-6000, delta=240)
+    assert Predictor().update([boat], settings, NOW)["bridge_events"] == []
+    # Close to the canal, the same boat is still forecast.
+    near = vessel(kind=kind, length=20, along=-1200, delta=240)
+    assert Predictor().update([near], settings, NOW)["bridge_events"]

@@ -1,10 +1,12 @@
-import { ageSeconds, ageLabel, time, portTime, escapeHTML as h, validPoint, vesselsFromMap, headline, arrivalAssessment, movement, eligibilityLabel, parseSSEChunk, liftCountdown, portPassageLabel, timeRange, percent, commuterAssessment, detourAssessment, FRESH_SECONDS, TIMEZONE } from './model.mjs';
+import { ageSeconds, ageLabel, time, portTime, escapeHTML as h, validPoint, vesselsFromMap, headline, arrivalAssessment, movement, eligibilityLabel, parseSSEChunk, liftCountdown, portPassageLabel, timeRange, percent, commuterAssessment, detourAssessment, freshnessLimit, supportsCommuterRisk, versionSummary, TIMEZONE } from './model.mjs';
 import { demoSnapshot } from './demo.mjs';
 
 const $ = id => document.getElementById(id);
+// The release of these web files, from the footer in index.html; the backend reports its own.
+const WEB_VERSION = $('version').textContent.trim() || 'unknown';
 const shipIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15l8 4 8-4-2 6H6zM7 15V7h10v8M10 7V3h4v4M4 21h16"/></svg>';
 const arrowIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>';
-const state = { snapshot: null, mapData: null, ports: null, connected: false, mode: 'live', tab: 'expected_arrival', selected: null, token: '', controller: null, refreshing: false, retryTimer: null, lastPoll: 0, requestEpoch: 0 };
+const state = { snapshot: null, mapData: null, ports: null, connected: false, mode: 'live', tab: 'expected_arrival', selected: null, token: '', controller: null, refreshing: false, retryTimer: null, lastPoll: 0, lastStream: 0, requestEpoch: 0 };
 try { state.token = sessionStorage.getItem('canalwatch.readToken') || ''; } catch { /* session storage may be disabled */ }
 let map, markerLayer, geometryLayer, trackLayer, bridgePoint = [43.299105, -79.795317], markers = new Map(), geometrySignature = '';
 let mapLoadedTiles = 0, tileErrors = 0;
@@ -22,6 +24,31 @@ function initialiseMap() {
 }
 
 function getVessels() { return vesselsFromMap(state.mapData); }
+// The backend's freshness setting decides when a position stops counting as live.
+function moving(vessel) { return movement(vessel, Date.now(), freshnessLimit(state.snapshot)); }
+
+// Replace markup only when it changed, so focus, hover and selection survive a snapshot.
+function setHTML(node, html) { if (node.renderedHTML !== html) { node.innerHTML = html; node.renderedHTML = html; } }
+
+// Update table rows in place: rows are matched by key and only changed cells are replaced,
+// so scrolling, focus and text selection are kept while new snapshots arrive.
+function patchRows(body, rows) {
+  const byKey = new Map([...body.children].map(row => [row.dataset.key, row])), seen = new Map();
+  rows.forEach(({ key, cells }, index) => {
+    const count = seen.get(key) || 0; seen.set(key, count + 1);
+    const id = count ? `${key}#${count}` : String(key);
+    let row = byKey.get(id);
+    if (!row) { row = document.createElement('tr'); row.dataset.key = id; }
+    byKey.delete(id);
+    const at = body.children[index];
+    if (row !== at) body.insertBefore(row, at ?? null);
+    const previous = row.cellHTML || [];
+    if (previous.length !== cells.length) row.innerHTML = cells.join('');
+    else cells.forEach((html, i) => { if (html !== previous[i]) row.children[i].outerHTML = html; });
+    row.cellHTML = cells;
+  });
+  while (body.children.length > rows.length) body.lastElementChild.remove();
+}
 function headers() { return state.token ? { Authorization: `Bearer ${state.token}` } : {}; }
 
 function notice(text, type = '', action) {
@@ -69,7 +96,7 @@ function renderOutlook() {
   $('next-after-current').hidden = !(result.current || result.waiting) || !next;
   $('next-after-current').textContent = next ? `Next closure: ${timeRange(next.opening_earliest, next.opening_latest)} · ${next.name || 'Approaching vessel'}` : '';
   renderLiftTiming(result);
-  const assessment = state.snapshot?.bridge?.model_version === '1.3.0' ? commuterAssessment(state.snapshot, $('arrival-offset').value, state.connected, Date.now(), Number($('arrival-uncertainty').value)) : arrivalAssessment(state.snapshot, $('arrival-offset').value, state.connected);
+  const assessment = supportsCommuterRisk(state.snapshot) ? commuterAssessment(state.snapshot, $('arrival-offset').value, state.connected, Date.now(), Number($('arrival-uncertainty').value)) : arrivalAssessment(state.snapshot, $('arrival-offset').value, state.connected);
   $('arrival-window').textContent = assessment.arrival_window_start ? `Your crossing window: ${timeRange(assessment.arrival_window_start, assessment.arrival_window_end)}` : '';
   const detour = detourAssessment(assessment, $('skyway-extra').value);
   $('detour-result').hidden = !detour; $('detour-result').textContent = detour;
@@ -94,12 +121,15 @@ function renderOutlook() {
     $('season-summary').textContent = text;
   }
   $('position-age').textContent = state.snapshot?.data_quality?.last_ais_position_at ? `Last AIS ${ageLabel(state.snapshot.data_quality.last_ais_position_at).toLowerCase()}` : 'No positions yet';
+  const version = versionSummary(state.snapshot, WEB_VERSION, state.mode);
+  $('version').textContent = version.text;
+  $('version').title = version.mismatch ? 'The web files and the backend come from different releases.' : '';
 }
 
 function renderEvents(quality) {
   const bridge = state.snapshot?.bridge || {}, events = quality === 'receiving_ais' ? bridge.bridge_events || [] : [];
   $('event-count').textContent = events.length;
-  $('event-list').innerHTML = events.length ? events.map(e => `<article class="event-card"><div class="event-title"><strong>${h(e.name)}</strong><span class="tag amber">${h(e.state.replaceAll('_',' '))}</span></div><div class="event-times"><div><span>Road may stop</span><strong>${h(timeRange(e.closure_start_p10,e.closure_start_p90))}</strong></div><div><span>First vessel at bridge</span><strong>~${h(time(e.crossing_p50))}</strong></div><div><span>Expected reopening</span><strong>${h(timeRange(e.reopen_p10,e.reopen_p90))}</strong></div></div><p class="secondary">${(e.members || []).map(m => `<button class="text-button" data-vessel="${h(m.mmsi)}">${h(m.name)}</button> · ${h(m.direction)} · passage ${percent(m.canal_crossing_probability)} / needs lift ${percent(m.requires_lift_probability)}`).join('<br>')}</p></article>`).join('') : `<p class="empty-cell">${quality === 'receiving_ais' ? 'No credible timed closure from current vessel evidence.' : 'Fresh vessel evidence is needed to display closure windows.'}</p>`;
+  setHTML($('event-list'), events.length ? events.map(e => `<article class="event-card"><div class="event-title"><strong>${h(e.name)}</strong><span class="tag amber">${h(e.state.replaceAll('_',' '))}</span></div><div class="event-times"><div><span>Road may stop</span><strong>${h(timeRange(e.closure_start_p10,e.closure_start_p90))}</strong></div><div><span>First vessel at bridge</span><strong>~${h(time(e.crossing_p50))}</strong></div><div><span>Expected reopening</span><strong>${h(timeRange(e.reopen_p10,e.reopen_p90))}</strong></div></div><p class="secondary">${(e.members || []).map(m => `<button class="text-button" data-vessel="${h(m.mmsi)}">${h(m.name)}</button> · ${h(m.direction)} · passage ${percent(m.canal_crossing_probability)} / needs lift ${percent(m.requires_lift_probability)}`).join('<br>')}</p></article>`).join('') : `<p class="empty-cell">${quality === 'receiving_ais' ? 'No credible timed closure from current vessel evidence.' : 'Fresh vessel evidence is needed to display closure windows.'}</p>`);
   const early = state.snapshot?.early_port_watch || [];
   $('early-watch').hidden = !early.length;
   $('early-watch').textContent = early.length ? `Early HOPA watch: ${early.slice(0,4).map(r => `${r.vessel_name} (port ETA ${portTime(r.at)})`).join(' · ')}. Canal passage is expected, but a bridge time is not established.` : '';
@@ -145,26 +175,26 @@ function renderMap() {
   const seen = new Set();
   for (const vessel of vessels) {
     seen.add(vessel.mmsi);
-    const direction = movement(vessel).direction;
-    const stale = movement(vessel).label === 'Stale position' || !state.connected;
+    const motion = moving(vessel), direction = motion.direction;
+    const stale = motion.label === 'Stale position' || !state.connected;
     const rawHeading = vessel.position?.heading_deg ?? vessel.position?.cog_deg;
     const heading = Number.isFinite(rawHeading) && rawHeading >= 0 && rawHeading < 360 ? rawHeading : 0;
     const icon = L.divIcon({ className: 'ship-marker', iconSize: [29, 29], iconAnchor: [14, 14], html: `<span class="ship-pin ${direction}${stale ? ' stale' : ''}" style="--heading:${heading}deg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 18-7-4-7 4z"/></svg></span>` });
     let marker = markers.get(vessel.mmsi);
     if (!marker) {
-      marker = L.marker([vessel.coordinates[1], vessel.coordinates[0]], { icon, title: vessel.name || vessel.mmsi, alt: `${vessel.name || vessel.mmsi}, ${movement(vessel).label}`, keyboard: true }).addTo(markerLayer);
+      marker = L.marker([vessel.coordinates[1], vessel.coordinates[0]], { icon, title: vessel.name || vessel.mmsi, alt: `${vessel.name || vessel.mmsi}, ${motion.label}`, keyboard: true }).addTo(markerLayer);
       marker.on('click', () => showVessel(vessel.mmsi)); markers.set(vessel.mmsi, marker);
     } else {
       marker.setLatLng([vessel.coordinates[1], vessel.coordinates[0]]);
       const element = marker.getElement(), pin = element?.querySelector('.ship-pin');
       if (pin) { pin.className = `ship-pin ${direction}${stale ? ' stale' : ''}`; pin.style.setProperty('--heading', `${heading}deg`); }
-      if (element) { element.title = vessel.name || vessel.mmsi; element.setAttribute('aria-label', `${vessel.name || vessel.mmsi}, ${movement(vessel).label}`); }
+      if (element) { element.title = vessel.name || vessel.mmsi; element.setAttribute('aria-label', `${vessel.name || vessel.mmsi}, ${motion.label}`); }
     }
-    const tooltip = document.createElement('span'); tooltip.textContent = `${vessel.name || vessel.mmsi} · ${movement(vessel).label}`;
+    const tooltip = document.createElement('span'); tooltip.textContent = `${vessel.name || vessel.mmsi} · ${motion.label}`;
     if (marker.getTooltip()) marker.setTooltipContent(tooltip); else marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -12] });
   }
   for (const [mmsi, marker] of markers) if (!seen.has(mmsi)) { markerLayer.removeLayer(marker); markers.delete(mmsi); }
-  const fresh = vessels.filter(v => movement(v).label !== 'Stale position').length;
+  const fresh = vessels.filter(v => moving(v).label !== 'Stale position').length;
   $('map-summary').textContent = vessels.length ? `${vessels.length} ${vessels.length === 1 ? 'vessel' : 'vessels'} tracked · ${fresh} with recent positions` : 'Burlington Canal and Hamilton Harbour';
 }
 
@@ -172,12 +202,12 @@ function renderVessels() {
   const all = getVessels(); const search = $('vessel-search').value.trim().toLowerCase();
   const vessels = all.filter(v => `${v.name || ''} ${v.mmsi}`.toLowerCase().includes(search)).sort((a, b) => Number(b.approach?.state === 'approaching') - Number(a.approach?.state === 'approaching') || (a.name || a.mmsi).localeCompare(b.name || b.mmsi));
   $('vessel-count').textContent = search ? `${vessels.length} / ${all.length}` : all.length;
-  $('vessel-rows').innerHTML = vessels.length ? vessels.map(v => {
-    const m = movement(v); const [eligibility, tone] = eligibilityLabel(v); const sog = v.position?.sog_kn;
+  patchRows($('vessel-rows'), vessels.length ? vessels.map(v => {
+    const m = moving(v); const [eligibility, tone] = eligibilityLabel(v); const sog = v.position?.sog_kn;
     const eta = m.direction !== 'other' ? v.approach?.eta_earliest ? timeRange(v.approach.eta_earliest,v.approach.eta_latest) : `~${time(v.approach?.bridge_eta)}` : '—';
     const type = v.ship_type === 36 ? 'Sailing vessel' : v.ship_type === 37 ? 'Pleasure craft' : [31, 32, 52].includes(v.ship_type) ? 'Tug / tow' : v.ship_type >= 70 && v.ship_type <= 89 ? 'Cargo vessel' : v.ship_type >= 60 && v.ship_type <= 69 ? 'Passenger vessel' : 'Vessel';
-    return `<tr><td><button class="vessel-link" data-vessel="${h(v.mmsi)}"><span class="ship-cell-icon">${shipIcon}</span><span>${h(v.name || v.mmsi)}<span class="vessel-sub">${h(type)}${v.length_m ? ` · ${h(v.length_m)} m` : ''}</span></span></button></td><td><span class="direction-label ${m.direction}">${m.direction !== 'other' ? arrowIcon : ''}${h(m.label)}</span></td><td class="numeric">${Number.isFinite(sog) ? sog.toFixed(1) + ' <span class="muted">kt</span>' : '—'}</td><td class="numeric">${h(eta)}</td><td><span class="tag ${tone}">${h(eligibility)}</span></td><td class="muted numeric">${h(ageLabel(v.position?.at))}</td></tr>`;
-  }).join('') : `<tr><td colspan="6" class="empty-cell">${search ? 'No vessels match your search.' : state.snapshot?.season?.active === false ? 'Vessel collection is paused for the season.' : 'No vessel positions received yet. Listening for AIS updates.'}</td></tr>`;
+    return { key: v.mmsi, cells: [`<td><button class="vessel-link" data-vessel="${h(v.mmsi)}"><span class="ship-cell-icon">${shipIcon}</span><span>${h(v.name || v.mmsi)}<span class="vessel-sub">${h(type)}${v.length_m ? ` · ${h(v.length_m)} m` : ''}</span></span></button></td>`, `<td><span class="direction-label ${m.direction}">${m.direction !== 'other' ? arrowIcon : ''}${h(m.label)}</span></td>`, `<td class="numeric">${Number.isFinite(sog) ? sog.toFixed(1) + ' <span class="muted">kt</span>' : '—'}</td>`, `<td class="numeric">${h(eta)}</td>`, `<td><span class="tag ${tone}">${h(eligibility)}</span></td>`, `<td class="muted numeric">${h(ageLabel(v.position?.at))}</td>`] };
+  }) : [{ key: 'empty', cells: [`<td colspan="6" class="empty-cell">${search ? 'No vessels match your search.' : state.snapshot?.season?.active === false ? 'Vessel collection is paused for the season.' : 'No vessel positions received yet. Listening for AIS updates.'}</td>`] }]);
 }
 
 function renderPorts() {
@@ -193,16 +223,17 @@ function renderPorts() {
   for (const button of document.querySelectorAll('[data-tab]')) { const active = button.dataset.tab === state.tab; button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1; }
   $('port-content').setAttribute('aria-labelledby', tabMap[state.tab]);
   const columns = crossingTab ? ['Vessel / MMSI', 'Movement', 'Estimated crossing', 'Evidence window', 'Source'] : ['Vessel', state.tab === 'expected_arrival' ? 'Expected arrival' : state.tab === 'in_port' ? 'Reported arrival' : 'Reported departure', 'Berth', state.tab === 'departed' ? 'Next port' : 'Previous / next port', 'Cargo', 'Canal passage'];
-  $('port-table-head').innerHTML = `<tr>${columns.map(c => `<th>${h(c)}</th>`).join('')}</tr>`;
+  setHTML($('port-table-head'), `<tr>${columns.map(c => `<th>${h(c)}</th>`).join('')}</tr>`);
   const display = crossingTab ? [...crossings].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) : rows.filter(r => r.kind === state.tab).sort((a, b) => (Date.parse(a.at) - Date.parse(b.at)) * (state.tab === 'expected_arrival' ? 1 : -1));
-  $('port-rows').innerHTML = display.length ? display.slice(0, 100).map(r => {
+  const vesselsByMmsi = crossingTab ? new Map(getVessels().map(v => [v.mmsi, v])) : null;
+  patchRows($('port-rows'), display.length ? display.slice(0, 100).map(r => {
     if (crossingTab) {
-      const vessel = getVessels().find(v => v.mmsi === r.mmsi);
-      return `<tr><td>${vessel ? `<button class="text-button" data-vessel="${h(r.mmsi)}">${h(vessel.name || r.mmsi)}</button>` : h(r.mmsi)}</td><td><span class="tag ${r.kind === 'arrival' ? 'teal' : 'blue'}">${r.kind === 'arrival' ? 'Entered harbour' : 'Left harbour'}</span></td><td>${h(portTime(r.at))}</td><td>${h(time(r.earliest_at))} – ${h(time(r.latest_at))}</td><td class="muted">Inferred AIS crossing</td></tr>`;
+      const vessel = vesselsByMmsi.get(r.mmsi);
+      return { key: `crossing:${r.mmsi}:${r.kind}:${r.at}`, cells: [`<td>${vessel ? `<button class="text-button" data-vessel="${h(r.mmsi)}">${h(vessel.name || r.mmsi)}</button>` : h(r.mmsi)}</td>`, `<td><span class="tag ${r.kind === 'arrival' ? 'teal' : 'blue'}">${r.kind === 'arrival' ? 'Entered harbour' : 'Left harbour'}</span></td>`, `<td>${h(portTime(r.at))}</td>`, `<td>${h(time(r.earliest_at))} – ${h(time(r.latest_at))}</td>`, '<td class="muted">Inferred AIS crossing</td>'] };
     }
     const fields = r.fields || {}; const route = state.tab === 'departed' ? fields['next port'] : fields['last port'] || fields['next port'];
-    return `<tr><td>${r.matched_mmsi ? `<button class="text-button" data-vessel="${h(r.matched_mmsi)}">${h(r.vessel_name)}</button><span class="vessel-sub">${r.match_confirmed ? `Matched ${r.match_method === 'imo' ? 'IMO' : 'MMSI'}` : 'Possible AIS match'}: ${h(r.matched_mmsi)}</span>` : `<strong>${h(r.vessel_name)}</strong>`}</td><td>${h(portTime(r.at, r.reported_time_text || 'Not reported'))}</td><td>${h(fields.berth || '—')}</td><td>${h(route || '—')}</td><td>${h(fields.cargo || fields['import cargo'] || fields['export cargo'] || '—')}</td><td class="muted">${h(portPassageLabel(r) || 'Awaiting cross-reference')}${r.last_ais_crossing ? `<span class="vessel-sub">Latest AIS ${h(r.last_ais_crossing.kind)}: ${h(portTime(r.last_ais_crossing.at))}</span>` : ''}</td></tr>`;
-  }).join('') : `<tr><td colspan="${columns.length}" class="empty-cell">${crossingTab ? 'No canal crossings have been recorded yet.' : !ports?.fetched_at ? 'No port board has been received yet. Canal crossings can still appear independently.' : 'No records are listed in this category.'}</td></tr>`;
+    return { key: `${state.tab}:${r.id ?? r.vessel_name}`, cells: [`<td>${r.matched_mmsi ? `<button class="text-button" data-vessel="${h(r.matched_mmsi)}">${h(r.vessel_name)}</button><span class="vessel-sub">${r.match_confirmed ? `Matched ${r.match_method === 'imo' ? 'IMO' : 'MMSI'}` : 'Possible AIS match'}: ${h(r.matched_mmsi)}</span>` : `<strong>${h(r.vessel_name)}</strong>`}</td>`, `<td>${h(portTime(r.at, r.reported_time_text || 'Not reported'))}</td>`, `<td>${h(fields.berth || '—')}</td>`, `<td>${h(route || '—')}</td>`, `<td>${h(fields.cargo || fields['import cargo'] || fields['export cargo'] || '—')}</td>`, `<td class="muted">${h(portPassageLabel(r) || 'Awaiting cross-reference')}${r.last_ais_crossing ? `<span class="vessel-sub">Latest AIS ${h(r.last_ais_crossing.kind)}: ${h(portTime(r.last_ais_crossing.at))}</span>` : ''}</td>`] };
+  }) : [{ key: `empty:${state.tab}`, cells: [`<td colspan="${columns.length}" class="empty-cell">${crossingTab ? 'No canal crossings have been recorded yet.' : !ports?.fetched_at ? 'No port board has been received yet. Canal crossings can still appear independently.' : 'No records are listed in this category.'}</td>`] }]);
   $('port-note').textContent = crossingTab ? 'Canal crossings are inferred from vessel movement, not confirmed berth arrivals or bridge lifts.' : 'Port arrivals require inbound canal passage; departures require outbound passage. AIS checks the vessel’s current side and movement. Port times are not lift times; name-only matches remain unconfirmed.';
 }
 
@@ -219,13 +250,13 @@ function render() {
 
 function renderVesselDetails(mmsi) {
   const vessel = getVessels().find(v => v.mmsi === mmsi);
-  if (!vessel) { $('vessel-details').textContent = 'This vessel is no longer in the current map data.'; $('track-vessel').disabled = true; $('locate-vessel').disabled = true; return; }
+  if (!vessel) { setHTML($('vessel-details'), 'This vessel is no longer in the current map data.'); $('track-vessel').disabled = true; $('locate-vessel').disabled = true; return; }
   $('track-vessel').disabled = false; $('locate-vessel').disabled = false;
   $('vessel-title').textContent = vessel.name || mmsi;
   const e = vessel.lift_eligibility || {}; const [label, tone] = eligibilityLabel(vessel);
-  const pairs = [['MMSI', mmsi], ['IMO', vessel.imo || 'Not reported'], ['Canal passage probability', percent(vessel.approach?.canal_crossing_probability)], ['Lift requirement probability', percent(e.requires_lift_probability)], ['Route distance remaining', vessel.approach?.route_distance_m != null ? `${(vessel.approach.route_distance_m/1000).toFixed(1)} km` : 'Not established'], ['Route evidence', vessel.approach?.route_source === 'completed_ais_transits' ? `${vessel.approach.route_passages} completed AIS transits` : 'Approximate seed corridor'], ['Movement', movement(vessel).label], ['Speed', Number.isFinite(vessel.position?.sog_kn) ? `${vessel.position.sog_kn.toFixed(1)} knots` : 'Not reported'], ['Length / beam', `${vessel.length_m ?? '—'} m / ${vessel.beam_m ?? '—'} m`], ['Timing evidence', vessel.approach?.timing_stage === 'port_supported' ? 'Preliminary · HOPA + AIS' : vessel.approach?.provisional ? 'Preliminary · early AIS' : 'Position history'], ['Bridge ETA', vessel.approach?.state === 'approaching' && ageSeconds(vessel.position?.at) <= FRESH_SECONDS ? timeRange(vessel.approach.eta_earliest,vessel.approach.eta_latest) : 'Not established'], ['Position received', ageLabel(vessel.position?.at)], ['Declared destination', vessel.destination || 'Not reported'], ['Declared port ETA', portTime(vessel.declared_eta, 'Not reported')]];
+  const pairs = [['MMSI', mmsi], ['IMO', vessel.imo || 'Not reported'], ['Canal passage probability', percent(vessel.approach?.canal_crossing_probability)], ['Lift requirement probability', percent(e.requires_lift_probability)], ['Route distance remaining', vessel.approach?.route_distance_m != null ? `${(vessel.approach.route_distance_m/1000).toFixed(1)} km` : 'Not established'], ['Route evidence', vessel.approach?.route_source === 'completed_ais_transits' ? `${vessel.approach.route_passages} completed AIS transits` : 'Approximate seed corridor'], ['Movement', moving(vessel).label], ['Speed', Number.isFinite(vessel.position?.sog_kn) ? `${vessel.position.sog_kn.toFixed(1)} knots` : 'Not reported'], ['Length / beam', `${vessel.length_m ?? '—'} m / ${vessel.beam_m ?? '—'} m`], ['Timing evidence', vessel.approach?.timing_stage === 'port_supported' ? 'Preliminary · HOPA + AIS' : vessel.approach?.provisional ? 'Preliminary · early AIS' : 'Position history'], ['Bridge ETA', vessel.approach?.state === 'approaching' && ageSeconds(vessel.position?.at) <= freshnessLimit(state.snapshot) ? timeRange(vessel.approach.eta_earliest,vessel.approach.eta_latest) : 'Not established'], ['Position received', ageLabel(vessel.position?.at)], ['Declared destination', vessel.destination || 'Not reported'], ['Declared port ETA', portTime(vessel.declared_eta, 'Not reported')]];
   const port = vessel.port_context;
-  $('vessel-details').innerHTML = `<span class="tag ${tone}">${h(label)}</span><dl class="detail-grid">${pairs.map(([k, v]) => `<div><dt>${h(k)}</dt><dd>${h(v)}</dd></div>`).join('')}</dl><div class="detail-block"><strong>Why this vessel is classified this way</strong><ul>${(e.reasons || ['Insufficient vessel height data.']).map(r => `<li>${h(r)}</li>`).join('')}</ul>${e.air_draft_m != null ? `<p>Verified height above water: ${h(e.air_draft_m)} m.</p>` : '<p>AIS hull size and underwater draught do not reveal mast or antenna height.</p>'}</div><p class="secondary">${h(e.assumed ? 'Vessel-type policy assumption. Probabilities are engineering estimates; they have not been calibrated against bridge observations.' : e.source && !e.source.startsWith('ais_') ? `Height evidence: ${e.source}` : 'Height has not been independently verified.')}</p>${port ? `<div class="detail-block"><strong>HOPA cross-reference</strong><p>${h(port.event_kind === 'expected_arrival' ? 'Expected arrival requires inbound canal passage.' : port.event_kind === 'in_port' ? 'Vessel has moved from its recorded mooring toward the harbour exit.' : 'Reported departure requires outbound canal passage.')} Port time: ${h(portTime(port.port_time))}. ${h(port.match_confirmed ? `Matched by ${port.match_method === 'imo' ? 'IMO' : 'MMSI'}.` : 'Unique vessel-name match; identity is unconfirmed.')}</p><p>AIS position and movement inform the lift ETA; the port time is not the bridge time.</p></div>` : ''}<p class="field-note">Destination and port ETA are self-reported. ${vessel.voyage_updated_at ? `Voyage report ${h(ageLabel(vessel.voyage_updated_at).toLowerCase())}.` : ''} They do not establish the bridge lift time.</p>`;
+  setHTML($('vessel-details'), `<span class="tag ${tone}">${h(label)}</span><dl class="detail-grid">${pairs.map(([k, v]) => `<div><dt>${h(k)}</dt><dd>${h(v)}</dd></div>`).join('')}</dl><div class="detail-block"><strong>Why this vessel is classified this way</strong><ul>${(e.reasons || ['Insufficient vessel height data.']).map(r => `<li>${h(r)}</li>`).join('')}</ul>${e.air_draft_m != null ? `<p>Verified height above water: ${h(e.air_draft_m)} m.</p>` : '<p>AIS hull size and underwater draught do not reveal mast or antenna height.</p>'}</div><p class="secondary">${h(e.assumed ? 'Vessel-type policy assumption. Probabilities are engineering estimates; they have not been calibrated against bridge observations.' : e.source && !e.source.startsWith('ais_') ? `Height evidence: ${e.source}` : 'Height has not been independently verified.')}</p>${port ? `<div class="detail-block"><strong>HOPA cross-reference</strong><p>${h(port.event_kind === 'expected_arrival' ? 'Expected arrival requires inbound canal passage.' : port.event_kind === 'in_port' ? 'Vessel has moved from its recorded mooring toward the harbour exit.' : 'Reported departure requires outbound canal passage.')} Port time: ${h(portTime(port.port_time))}. ${h(port.match_confirmed ? `Matched by ${port.match_method === 'imo' ? 'IMO' : 'MMSI'}.` : 'Unique vessel-name match; identity is unconfirmed.')}</p><p>AIS position and movement inform the lift ETA; the port time is not the bridge time.</p></div>` : ''}<p class="field-note">Destination and port ETA are self-reported. ${vessel.voyage_updated_at ? `Voyage report ${h(ageLabel(vessel.voyage_updated_at).toLowerCase())}.` : ''} They do not establish the bridge lift time.</p>`);
 }
 
 function showVessel(mmsi) { state.selected = mmsi; renderVesselDetails(mmsi); $('track-status').textContent = ''; if (!$('vessel-dialog').open) $('vessel-dialog').showModal(); }
@@ -287,7 +318,7 @@ async function stream() {
       resetIdle();
       const parsed = parseSSEChunk(remainder, decoder.decode(value, { stream: true })); remainder = parsed.remainder;
       if (epoch !== state.requestEpoch || state.mode !== 'live') return;
-      for (const payload of parsed.snapshots) applySnapshot(payload);
+      for (const payload of parsed.snapshots) { applySnapshot(payload); state.lastStream = Date.now(); }
     }
   } catch { /* Polling and a bounded reconnect continue below. */ }
   finally {
@@ -321,10 +352,12 @@ $('fit-map').addEventListener('click', fitVessels); $('map-home').addEventListen
 $('refresh-button').addEventListener('click', refresh); $('demo-button').addEventListener('click', () => state.mode === 'demo' ? stopDemo() : startDemo());
 const tabs = [...document.querySelectorAll('[data-tab]')];
 tabs.forEach((tab, index) => { tab.addEventListener('click', () => { state.tab = tab.dataset.tab; renderPorts(); }); tab.addEventListener('keydown', event => { let next; if (event.key === 'ArrowRight') next = (index + 1) % tabs.length; if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length; if (event.key === 'Home') next = 0; if (event.key === 'End') next = tabs.length - 1; if (next !== undefined) { event.preventDefault(); tabs[next].click(); tabs[next].focus(); } }); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.mode === 'live') refresh(); });
+// The stream keeps the page current; polling is only a fallback while it is down.
+const streamQuiet = limit => Date.now() - state.lastStream > limit;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.mode === 'live' && streamQuiet(15000)) refresh(); });
 window.addEventListener('online', () => { if (state.mode === 'live') reconnect(); });
 window.addEventListener('offline', () => { if (state.mode === 'live') { state.connected = false; render(); } });
 initialiseMap(); renderClock(); refresh().then(stream);
-setInterval(() => { if (state.mode === 'demo') applySnapshot(demoSnapshot()); else { renderClock(); renderOutlook(); renderMap(); renderVessels(); if (Date.now() - state.lastPoll > 30000) refresh(); } }, 5000);
+setInterval(() => { if (state.mode === 'demo') applySnapshot(demoSnapshot()); else { renderClock(); renderOutlook(); renderMap(); renderVessels(); if (streamQuiet(30000) && Date.now() - state.lastPoll > 30000) refresh(); } }, 5000);
 
 setInterval(() => renderLiftTiming(), 1000);

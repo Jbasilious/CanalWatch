@@ -11,6 +11,7 @@ from pathlib import Path
 
 from websockets.asyncio.client import connect
 
+from . import __version__
 from .ais import MESSAGE_TYPES, decode
 from .config import BRIDGE_SOURCE, HOPA_SOURCE, ConfigStore, iso, now_utc, read_secret, season_state
 from .geometry import channel_features, geo_point
@@ -19,6 +20,11 @@ from .predictor import Predictor, age_seconds
 from .storage import Store
 
 log = logging.getLogger("canalwatch")
+
+
+# commuter_risk: candidates carry closure scenarios and bridge.commuter_settings.
+# sse_ports_on_change: /v1/events omits "ports" while the port board is unchanged.
+CAPABILITIES = ("commuter_risk", "sse_ports_on_change")
 
 
 class Service:
@@ -128,6 +134,9 @@ class Service:
         self.revision += 1
         self.snapshot = {
             "api_version": "1",
+            "backend_version": __version__,
+            # Clients test for features here instead of comparing version strings.
+            "capabilities": list(CAPABILITIES),
             "generated_at": iso(now),
             "revision": self.revision,
             "bridge": {

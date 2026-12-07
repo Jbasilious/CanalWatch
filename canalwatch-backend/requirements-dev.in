@@ -2,3 +2,4 @@
 httpx==0.28.1
 pytest==9.0.2
 ruff==0.15.7
+tzdata==2026.6; sys_platform == "win32"
