@@ -7,6 +7,12 @@ from .routes import RouteModel, route_approach
 from .events import candidate, pleasure_slot as pleasure_slot, aggregate, arrival_risk, observe_passage
 
 
+# AIS types that manoeuvre around the harbour and canal all day: fishing, towing, dredging,
+# diving, pilot, search and rescue, tug, port tender, anti-pollution, law enforcement and
+# local vessels. Away from the canal they need strong evidence before a lift is forecast.
+HARBOUR_WORKBOAT_TYPES = (30, 31, 32, 33, 34, 50, 51, 52, 53, 54, 55, 59)
+
+
 def age_seconds(at: str, now: datetime) -> float:
     return max(0, (now - datetime.fromisoformat(at)).total_seconds())
 
@@ -169,9 +175,7 @@ class Predictor:
             ):
                 ap["queue_delay_max_minutes"] = s.queue_delay_max_minutes
             # Workboats manoeuvring in the harbour require stronger intent evidence.
-            if (v.get("ship_type") or 0) in (30, 31, 32, 33, 34, 50, 52, 53, 54, 59) and not v.get(
-                "port_context"
-            ):
+            if (v.get("ship_type") or 0) in HARBOUR_WORKBOAT_TYPES and not v.get("port_context"):
                 if (
                     abs(ap.get("along_channel_m", 0)) > 1800
                     and (ap.get("canal_crossing_probability") or 0) < 0.8
@@ -180,17 +184,18 @@ class Predictor:
             c = candidate(v, s, now)
             if not c:
                 continue
-            old = next(
-                (
-                    p
-                    for p in self.episodes.values()
-                    if p["mmsi"] == v["mmsi"]
-                    and p["direction"] == c["direction"]
-                    and p["status"] in ("forecast", "possible_in_progress", "uncertain")
-                    and (p["kind"] != "recreational" or p.get("pleasure_slots") == c.get("pleasure_slots"))
-                ),
-                None,
-            )
+            slots = set(c.get("pleasure_slots") or [])
+            matches = [
+                (len(slots & set(p.get("pleasure_slots") or [])), p["created_at"], p)
+                for p in self.episodes.values()
+                if p["mmsi"] == v["mmsi"]
+                and p["direction"] == c["direction"]
+                and p["status"] in ("forecast", "possible_in_progress", "uncertain")
+                # A pleasure-craft forecast keeps its identity while its slot range narrows
+                # or shifts; only a completely different set of slots is another opening.
+                and (p["kind"] != "recreational" or slots & set(p.get("pleasure_slots") or []))
+            ]
+            old = max(matches, key=lambda m: m[:2])[2] if matches else None
             ident = old["id"] if old else f"{v['mmsi']}-{int(now.timestamp())}-{c['direction']}-{c['kind']}"
             began = datetime.fromisoformat(c["closure_start_p50"]) <= now
             self.episodes[ident] = {
