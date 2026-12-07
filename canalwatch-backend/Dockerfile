@@ -3,7 +3,7 @@ ARG BASE_IMAGE=python:3.12-slim-bookworm@sha256:9c47360a2a0355e2da18516d0b1c2126
 FROM ${BASE_IMAGE}
 LABEL org.opencontainers.image.title="CanalWatch" \
       org.opencontainers.image.description="Burlington Canal Lift Bridge prediction backend" \
-      org.opencontainers.image.version="1.3.1" \
+      org.opencontainers.image.version="1.3.2" \
       org.opencontainers.image.licenses="MIT"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/vendor:/app DATA_DIR=/data TZ=America/Toronto
 WORKDIR /app
