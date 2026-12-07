@@ -183,6 +183,8 @@ async def simulate(
     service = Service(output)
     store = service.store
     store.db.execute("PRAGMA synchronous=OFF")
+    # The commuter risk curve only feeds the dashboard snapshot and is never scored.
+    service.predictor.risk_curve = False
     # Observations are recorded exactly as live does: passage collection reads the
     # HOPA/berth context back from them, and skipping it changes route learning.
     for mmsi, value in (profiles or {}).items():

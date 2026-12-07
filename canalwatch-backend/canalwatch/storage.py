@@ -22,6 +22,13 @@ class Store:
         self.archive_day = None
         self.route_model = RouteModel()
         self.port_contexts = {}
+        # mmsi -> its last 30 decoded positions. Only ingest() adds positions (dropping that
+        # vessel's entry) and only prune() removes them (clearing all), so a track is read once
+        # per new position rather than every refresh.
+        self._tracks: dict[str, list[dict]] = {}
+        # prediction id -> (time, status) of its last saved revision, read once from the table.
+        self._last_revisions: dict[str, tuple[str, str | None] | None] = {}
+        self._decoded_events: dict[int, dict] = {}
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -116,6 +123,7 @@ class Store:
                 "INSERT OR IGNORE INTO positions VALUES(?,?,?,?)",
                 (mmsi, at, event["received_at"], json.dumps(data)),
             )
+            self._tracks.pop(mmsi, None)
             self._gate(mmsi, at, data, settings)
             self.record_observation(event, metadata, settings, True, "accepted")
             if data.get("nav_status") == 5:
@@ -165,16 +173,21 @@ class Store:
         ).fetchall()
         profiles = {r["mmsi"]: json.loads(r["data"]) for r in self.db.execute("SELECT * FROM profiles")}
         result = []
+        gates = {r["mmsi"]: r for r in self.db.execute("SELECT mmsi,side,at FROM gate_state")}
+        moorings = {r["mmsi"]: r for r in self.db.execute("SELECT mmsi,at,data FROM mooring_state")}
         for row in rows:
-            points = self.db.execute(
-                "SELECT at,received_at,data FROM positions WHERE mmsi=? ORDER BY at DESC LIMIT 30",
-                (row["mmsi"],),
-            ).fetchall()
-            track = [
-                {**json.loads(p["data"]), "at": p["at"], "received_at": p["received_at"]}
-                for p in reversed(points)
-            ]
-            gate = self.db.execute("SELECT side,at FROM gate_state WHERE mmsi=?", (row["mmsi"],)).fetchone()
+            cached = self._tracks.get(row["mmsi"])
+            if cached is None:
+                points = self.db.execute(
+                    "SELECT at,received_at,data FROM positions WHERE mmsi=? ORDER BY at DESC LIMIT 30",
+                    (row["mmsi"],),
+                ).fetchall()
+                cached = self._tracks[row["mmsi"]] = [
+                    {**json.loads(p["data"]), "at": p["at"], "received_at": p["received_at"]}
+                    for p in reversed(points)
+                ]
+            track = [dict(p) for p in cached]  # callers get their own copies
+            gate = gates.get(row["mmsi"])
             result.append(
                 {
                     "mmsi": row["mmsi"],
@@ -189,9 +202,7 @@ class Store:
                     else None,
                 }
             )
-            mooring = self.db.execute(
-                "SELECT at,data FROM mooring_state WHERE mmsi=?", (row["mmsi"],)
-            ).fetchone()
+            mooring = moorings.get(row["mmsi"])
             if mooring and track and (now - datetime.fromisoformat(mooring["at"])).total_seconds() < 259200:
                 old = json.loads(mooring["data"])
                 a, c = old["lat"] * 111195, old["lon"] * 111195 * math.cos(math.radians(old["lat"]))
@@ -213,10 +224,14 @@ class Store:
             sql += " WHERE mmsi=?"
             params.append(mmsi)
         rows = self.db.execute(sql + " ORDER BY at DESC LIMIT ?", (*params, limit))
-        return [
-            {"id": r["id"], "mmsi": r["mmsi"], "at": r["at"], "kind": r["kind"], **json.loads(r["data"])}
-            for r in rows
-        ]
+        decoded = self._decoded_events  # crossing records never change once stored
+        result = []
+        for r in rows:
+            data = decoded.get(r["id"])
+            if data is None:
+                data = decoded[r["id"]] = json.loads(r["data"])
+            result.append({"id": r["id"], "mmsi": r["mmsi"], "at": r["at"], "kind": r["kind"], **data})
+        return result
 
     def track(self, mmsi, since, limit=2000):
         # Return the most recent bounded set, chronologically ordered.
@@ -235,23 +250,32 @@ class Store:
 
     def save_predictions(self, predictions: list[dict], now: datetime, settings=None):
         interval = settings.prediction_revision_seconds if settings else 60
+        known, last = self._last_revisions, {}
         for p in predictions:
-            prior = self.db.execute(
-                "SELECT at,data FROM prediction_revisions WHERE prediction_id=? ORDER BY id DESC LIMIT 1",
-                (p["id"],),
-            ).fetchone()
+            if p["id"] in known:
+                prior = known[p["id"]]
+            else:
+                row = self.db.execute(
+                    "SELECT at,data FROM prediction_revisions WHERE prediction_id=? ORDER BY id DESC LIMIT 1",
+                    (p["id"],),
+                ).fetchone()
+                prior = (row["at"], json.loads(row["data"]).get("status")) if row else None
             if (
                 not prior
                 or (
                     p.get("status") in ("forecast", "possible_in_progress", "uncertain")
-                    and (now - datetime.fromisoformat(prior["at"])).total_seconds() >= interval
+                    and (now - datetime.fromisoformat(prior[0])).total_seconds() >= interval
                 )
-                or json.loads(prior["data"]).get("status") != p.get("status")
+                or prior[1] != p.get("status")
             ):
                 self.db.execute(
                     "INSERT INTO prediction_revisions(prediction_id,at,data) VALUES(?,?,?)",
                     (p["id"], iso(now), json.dumps(p)),
                 )
+                prior = (iso(now), p.get("status"))
+            last[p["id"]] = prior
+        # The predictor passes every episode it still holds, so this keeps exactly those.
+        self._last_revisions = last
         self.db.executemany(
             "INSERT OR REPLACE INTO predictions VALUES(?,?,?)",
             [(p["id"], iso(now), json.dumps(p)) for p in predictions],
@@ -270,8 +294,10 @@ class Store:
         position_cut = iso(now - timedelta(days=settings.track_retention_days))
         event_cut = iso(now - timedelta(days=settings.event_retention_days))
         self.db.execute("DELETE FROM positions WHERE at<?", (position_cut,))
+        self._tracks.clear()
         self.db.execute("DELETE FROM gate_state WHERE at<?", (position_cut,))
         self.db.execute("DELETE FROM port_events WHERE at<?", (event_cut,))
+        self._decoded_events.clear()
         self.db.execute("DELETE FROM predictions WHERE updated_at<?", (event_cut,))
         self.db.execute(
             "DELETE FROM observations WHERE received_at<?",

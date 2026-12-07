@@ -152,6 +152,8 @@ class Predictor:
             and p.get("status") in ("forecast", "possible_in_progress", "uncertain")
         }
         self.route_model = route_model or RouteModel()
+        # The 0–180 min commuter curve is for the dashboard; replays don't score it.
+        self.risk_curve = True
 
     def update(self, vessels, s, now, active=True):
         by_id = {v["mmsi"]: v for v in vessels}
@@ -316,7 +318,7 @@ class Predictor:
         }
         result["arrival_risk_curve"] = (
             [{"offset_minutes": m, **arrival_risk(result, m, now)} for m in range(0, 181, 5)]
-            if active
+            if active and self.risk_curve
             else []
         )
         recent = list(self.episodes.values())
