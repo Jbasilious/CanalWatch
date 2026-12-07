@@ -1,4 +1,5 @@
 export const TIMEZONE = 'America/Toronto';
+// Fallback only: the backend's position_fresh_seconds setting is authoritative.
 export const FRESH_SECONDS = 180;
 
 export function ageSeconds(at, now = Date.now()) {
@@ -47,7 +48,7 @@ export function freshness(status, connected, now = Date.now()) {
   return state;
 }
 
-function freshnessLimit(status) {
+export function freshnessLimit(status) {
   const seconds = status?.data_quality?.position_fresh_seconds;
   return Number.isFinite(seconds) && seconds >= 30 && seconds <= 600 ? seconds : FRESH_SECONDS;
 }
@@ -108,8 +109,31 @@ export function headline(status, connected, now = Date.now()) {
   return { quality, label: uncertain.length ? 'Vessel activity needs more evidence' : 'No likely lift in the forecast', title: uncertain.length ? 'Lift uncertain' : 'No lift predicted', description: uncertain.length ? `${uncertain.length} possible ${uncertain.length === 1 ? 'candidate' : 'candidates'}; timing or vessel clearance is uncertain.` : 'No fresh approach currently supports a likely lift. Small craft may be untracked.', forecast: null, lastEstimate: uncertain.length ? status.bridge?.last_lift_estimate : null, alert: false };
 }
 
+export function versionAtLeast(version, minimum) {
+  const parts = v => String(v ?? '').split('-')[0].split('.').map(Number);
+  const a = parts(version), b = parts(minimum);
+  if (!a.length || a.some(n => !Number.isInteger(n) || n < 0)) return false;
+  for (let i = 0; i < b.length; i++) if ((a[i] ?? 0) !== b[i]) return (a[i] ?? 0) > b[i];
+  return true;
+}
+
+// Backends that report capabilities are trusted; older ones are judged by model version.
+export function supportsCommuterRisk(status) {
+  const capabilities = status?.capabilities;
+  if (Array.isArray(capabilities)) return capabilities.includes('commuter_risk');
+  return versionAtLeast(status?.bridge?.model_version, '1.3.0');
+}
+
+export function versionSummary(status, webVersion, mode = 'live') {
+  if (mode === 'demo') return { text: `${webVersion} · demo data`, mismatch: false };
+  const backend = status?.backend_version;
+  if (!status) return { text: webVersion, mismatch: false };
+  if (!backend) return { text: `${webVersion} · backend 1.3.1 or earlier`, mismatch: true };
+  return backend === webVersion ? { text: webVersion, mismatch: false } : { text: `web ${webVersion} · backend ${backend}`, mismatch: true };
+}
+
 export function arrivalAssessment(status, offset, connected, now = Date.now()) {
-  if (status?.bridge?.model_version === '1.3.0') return commuterAssessment(status, offset, connected, now);
+  if (supportsCommuterRisk(status)) return commuterAssessment(status, offset, connected, now);
   const quality = freshness(status, connected, now);
   if (quality === 'off_season') return { state: 'unknown', text: 'Collection is paused for the season. No live arrival assessment.' };
   if (quality !== 'receiving_ais') return { state: 'unknown', text: 'Fresh vessel data is needed to assess your arrival.' };
@@ -124,8 +148,8 @@ export function eligibilityLabel(vessel) {
   return ({ required: ['Lift required', 'amber'], likely: ['Likely lift', 'amber'], possible: ['Uncertain clearance', 'gray'], low_likelihood: ['Lift less likely', 'blue'], not_expected: ['Fits verified clearance', 'teal'] })[vessel.lift_eligibility?.category] ?? ['Height unknown', 'gray'];
 }
 
-export function movement(vessel, now = Date.now()) {
-  if (ageSeconds(vessel.position?.at, now) > FRESH_SECONDS || vessel.approach?.state === 'stale') return { label: 'Stale position', direction: 'other' };
+export function movement(vessel, now = Date.now(), limit = FRESH_SECONDS) {
+  if (ageSeconds(vessel.position?.at, now) > limit || vessel.approach?.state === 'stale') return { label: 'Stale position', direction: 'other' };
   const a = vessel.approach ?? {};
   if (a.state === 'approaching' && a.direction === 'inbound') return { label: 'Inbound', direction: 'inbound' };
   if (a.state === 'approaching' && a.direction === 'outbound') return { label: 'Outbound', direction: 'outbound' };
@@ -174,7 +198,7 @@ export function commuterRisk(bridge, offset, now = Date.now(), quality = 'receiv
   for (const p of bridge?.candidates || []) {
     if (!['forecast', 'possible_in_progress'].includes(p.status)) continue;
     // A healthy feed for another ship cannot make this ship's old forecast fresh.
-    if (ageSeconds(p.evidence_at, now) > (c.position_fresh_seconds ?? 180)) continue;
+    if (ageSeconds(p.evidence_at, now) > (c.position_fresh_seconds ?? FRESH_SECONDS)) continue;
     let hit = 0; const delays = [];
     for (const [start, , end] of p.scenarios || []) {
       for (const arrival of arrivals) {

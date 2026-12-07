@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ageSeconds, time, ageLabel, validPoint, vesselsFromMap, freshness, headline, arrivalAssessment, movement, escapeHTML, parseSSEChunk, liftCountdown, eligibilityLabel, portPassageLabel, commuterRisk, detourAssessment, timeRange } from '../canalwatch/static/model.mjs';
+import { ageSeconds, time, ageLabel, validPoint, vesselsFromMap, freshness, headline, arrivalAssessment, movement, escapeHTML, parseSSEChunk, liftCountdown, eligibilityLabel, portPassageLabel, commuterRisk, detourAssessment, timeRange, freshnessLimit, supportsCommuterRisk, versionAtLeast, versionSummary } from '../canalwatch/static/model.mjs';
 import { demoSnapshot } from '../canalwatch/static/demo.mjs';
 
 const now = Date.parse('2026-09-16T15:00:00Z');
@@ -166,4 +166,32 @@ test('expired current opening cannot hide the next event despite fresh AIS', () 
   const result = headline(data.status, true, now);
   assert.equal(result.forecast, data.status.bridge.next_event);
   assert.equal(result.current, false);
+});
+
+test('movement uses the backend freshness setting, not a fixed 180 s', () => {
+  const vessel = vesselsFromMap(payload().map)[0];
+  const later = Date.parse(vessel.position.at) + 300000;
+  assert.equal(movement(vessel, later).direction, 'other');
+  assert.equal(movement(vessel, later, freshnessLimit({ data_quality: { position_fresh_seconds: 420 } })).direction, 'inbound');
+  assert.equal(freshnessLimit({ data_quality: { position_fresh_seconds: 5 } }), 180);
+  assert.equal(freshnessLimit(null), 180);
+});
+test('commuter risk follows capabilities, then a minimum model version', () => {
+  assert.ok(supportsCommuterRisk({ capabilities: ['commuter_risk'], bridge: { model_version: '9.0.0' } }));
+  assert.ok(!supportsCommuterRisk({ capabilities: [], bridge: { model_version: '1.3.0' } }));
+  assert.ok(supportsCommuterRisk({ bridge: { model_version: '1.3.0' } }));
+  assert.ok(supportsCommuterRisk({ bridge: { model_version: '1.4.0' } }));
+  assert.ok(!supportsCommuterRisk({ bridge: { model_version: '1.2.9' } }));
+  assert.ok(!supportsCommuterRisk({ bridge: {} }));
+  assert.ok(versionAtLeast('1.10.0', '1.3.0'));
+  assert.ok(versionAtLeast('2.0', '1.3.0'));
+  assert.ok(!versionAtLeast('garbage', '1.3.0'));
+});
+test('footer version shows the backend release and flags a mismatch', () => {
+  assert.deepEqual(versionSummary({ backend_version: '1.3.1' }, '1.3.1'), { text: '1.3.1', mismatch: false });
+  assert.equal(versionSummary({ backend_version: '1.3.2' }, '1.3.1').text, 'web 1.3.1 · backend 1.3.2');
+  assert.ok(versionSummary({ backend_version: '1.3.2' }, '1.3.1').mismatch);
+  assert.match(versionSummary({}, '1.3.1').text, /backend 1\.3\.1 or earlier/);
+  assert.equal(versionSummary(null, '1.3.1').text, '1.3.1');
+  assert.match(versionSummary({ backend_version: '1.3.1' }, '1.3.1', 'demo').text, /demo/);
 });
